@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+const _newsTabularFigures = [FontFeature.tabularFigures()];
+
 /// 종목 뉴스 브리핑 전체보기 바텀시트
 class PortfolioNewsSheet extends StatefulWidget {
   const PortfolioNewsSheet({
@@ -22,6 +24,7 @@ class PortfolioNewsSheet extends StatefulWidget {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      showDragHandle: false,
       builder: (context) => PortfolioNewsSheet(
         newsItems: newsItems,
         onRefresh: onRefresh,
@@ -52,12 +55,16 @@ class _PortfolioNewsSheetState extends State<PortfolioNewsSheet> {
     if (_selectedHolding == '전체') {
       return widget.newsItems;
     }
-    return widget.newsItems.where((item) => item['holdingName'] == _selectedHolding).toList();
+    return widget.newsItems
+        .where((item) => item['holdingName'] == _selectedHolding)
+        .toList();
   }
 
   int _countForHolding(String holding) {
     if (holding == '전체') return widget.newsItems.length;
-    return widget.newsItems.where((item) => item['holdingName'] == holding).length;
+    return widget.newsItems
+        .where((item) => item['holdingName'] == holding)
+        .length;
   }
 
   String _formatTime(dynamic timestamp) {
@@ -76,194 +83,283 @@ class _PortfolioNewsSheetState extends State<PortfolioNewsSheet> {
     if (diff.inMinutes < 60) return '${diff.inMinutes}분 전';
     if (diff.inHours < 24) return '${diff.inHours}시간 전';
     if (diff.inDays < 7) return '${diff.inDays}일 전';
-    return '${dt.month}월 ${dt.day}일';
+    return '${dt.month}.${dt.day}';
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final primaryColor = Theme.of(context).colorScheme.primary;
+    final accentEmerald =
+        isDark ? const Color(0xFF237A67) : const Color(0xFF156152);
+    final surfaceBg =
+        isDark ? const Color(0xFF161616) : const Color(0xFFFAF8F4);
+    final cardBg = isDark ? const Color(0xFF212121) : Colors.white;
+    final borderColor =
+        isDark ? const Color(0xFF303030) : const Color(0xFFE7E2D8);
+    final mutedText = isDark ? Colors.grey[400]! : const Color(0xFF7A7265);
+
     final filterList = _holdingFilterList;
     final displayNews = _filteredNews;
+    final mediaQuery = MediaQuery.of(context);
+    final systemBottomPadding =
+        math.max(mediaQuery.viewPadding.bottom, mediaQuery.padding.bottom);
 
     return Container(
-      height: MediaQuery.of(context).size.height * 0.85,
+      height: mediaQuery.size.height * 0.88,
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        color: surfaceBg,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.22),
+            blurRadius: 24,
+            offset: const Offset(0, -4),
+          ),
+        ],
       ),
       child: Column(
         children: [
-          // 상단 핸들 바
-          Center(
-            child: Container(
-              margin: const EdgeInsets.only(top: 10, bottom: 6),
-              width: 38,
-              height: 4.5,
-              decoration: BoxDecoration(
-                color: isDark ? Colors.grey[700] : const Color(0xFFD6D0C5),
-                borderRadius: BorderRadius.circular(2),
+          // ── 상단 고정 헤더 + 종목 필터 바 ──
+          Container(
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(26)),
+              border: Border(
+                bottom: BorderSide(color: borderColor, width: 0.7),
               ),
             ),
-          ),
-
-          // 헤더 영역 (타이틀 + 새로고침 + 닫기)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 6, 12, 12),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            child: Column(
               children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: BoxDecoration(
-                        color: primaryColor.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Icon(
-                        Icons.newspaper_rounded,
-                        size: 18,
-                        color: primaryColor,
-                      ),
+                // 드래그 핸들
+                Center(
+                  child: Container(
+                    margin: const EdgeInsets.only(top: 12, bottom: 12),
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? Colors.grey[700]
+                          : const Color(0xFFDDD8CE),
+                      borderRadius: BorderRadius.circular(2),
                     ),
-                    const SizedBox(width: 10),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          '종목 뉴스 브리핑',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.3,
-                          ),
-                        ),
-                        Text(
-                          '보유 종목의 실시간 제도권 뉴스 피드',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: isDark ? Colors.grey[400] : const Color(0xFF78716C),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+                  ),
                 ),
-                Row(
-                  children: [
-                    if (widget.onRefresh != null)
+
+                // 타이틀 + 새로고침 + 닫기
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 14, 12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: primaryColor.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(
+                          Icons.newspaper_rounded,
+                          size: 19,
+                          color:
+                              isDark ? const Color(0xFF34D399) : primaryColor,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '종목 뉴스 브리핑',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                                color: isDark
+                                    ? Colors.white
+                                    : const Color(0xFF1A1A1A),
+                                letterSpacing: -0.4,
+                              ),
+                            ),
+                            const SizedBox(height: 1),
+                            Text(
+                              '보유 종목 실시간 뉴스 · 총 ${widget.newsItems.length}건',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w500,
+                                color: mutedText,
+                                fontFeatures: _newsTabularFigures,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (widget.onRefresh != null)
+                        IconButton(
+                          icon: _isRefreshing
+                              ? SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: isDark
+                                        ? const Color(0xFF34D399)
+                                        : primaryColor,
+                                  ),
+                                )
+                              : Icon(Icons.refresh_rounded,
+                                  size: 20, color: mutedText),
+                          tooltip: '뉴스 새로고침',
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                              minWidth: 34, minHeight: 34),
+                          onPressed: _isRefreshing
+                              ? null
+                              : () async {
+                                  setState(() => _isRefreshing = true);
+                                  try {
+                                    await widget.onRefresh!();
+                                  } finally {
+                                    if (mounted) {
+                                      setState(() => _isRefreshing = false);
+                                    }
+                                  }
+                                },
+                        ),
                       IconButton(
-                        icon: _isRefreshing
-                            ? SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: primaryColor,
-                                ),
-                              )
-                            : const Icon(Icons.refresh_rounded, size: 21),
-                        tooltip: '뉴스 새로고침',
-                        onPressed: _isRefreshing
-                            ? null
-                            : () async {
-                                setState(() => _isRefreshing = true);
-                                try {
-                                  await widget.onRefresh!();
-                                } finally {
-                                  if (mounted) setState(() => _isRefreshing = false);
-                                }
-                              },
+                        icon: Icon(Icons.close_rounded,
+                            size: 20, color: mutedText),
+                        tooltip: '닫기',
+                        padding: EdgeInsets.zero,
+                        constraints:
+                            const BoxConstraints(minWidth: 34, minHeight: 34),
+                        onPressed: () => Navigator.of(context).pop(),
                       ),
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded, size: 22),
-                      tooltip: '닫기',
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
+
+                // 종목 필터 가로 스크롤 필 바
+                SizedBox(
+                  height: 36,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    itemCount: filterList.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 8),
+                    itemBuilder: (context, index) {
+                      final holding = filterList[index];
+                      final isSelected = holding == _selectedHolding;
+                      final count = _countForHolding(holding);
+
+                      return GestureDetector(
+                        onTap: () => setState(() => _selectedHolding = holding),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 13, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? accentEmerald
+                                : (isDark
+                                    ? const Color(0xFF2A2A2A)
+                                    : const Color(0xFFF5F2EB)),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: isSelected
+                                  ? Colors.transparent
+                                  : borderColor,
+                              width: 0.8,
+                            ),
+                            boxShadow: isSelected
+                                ? [
+                                    BoxShadow(
+                                      color:
+                                          accentEmerald.withValues(alpha: 0.25),
+                                      blurRadius: 6,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ]
+                                : null,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                holding,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: isSelected
+                                      ? FontWeight.w800
+                                      : FontWeight.w600,
+                                  color: isSelected ? Colors.white : mutedText,
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 5.5, vertical: 1),
+                                decoration: BoxDecoration(
+                                  color: isSelected
+                                      ? Colors.white.withValues(alpha: 0.2)
+                                      : (isDark
+                                          ? const Color(0xFF383838)
+                                          : const Color(0xFFE8E3D9)),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  '$count',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    color:
+                                        isSelected ? Colors.white : mutedText,
+                                    fontFeatures: _newsTabularFigures,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 12),
               ],
             ),
           ),
 
-          // 종목 필터 가로 스크롤 칩
-          SizedBox(
-            height: 38,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemCount: filterList.length,
-              itemBuilder: (context, index) {
-                final holding = filterList[index];
-                final isSelected = holding == _selectedHolding;
-                final count = _countForHolding(holding);
-
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: FilterChip(
-                    selected: isSelected,
-                    showCheckmark: false,
-                    labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    label: Text(
-                      '$holding $count',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                        color: isSelected
-                            ? Colors.white
-                            : (isDark ? Colors.grey[300] : const Color(0xFF4A443D)),
-                      ),
-                    ),
-                    backgroundColor: isDark ? const Color(0xFF2B2B2B) : const Color(0xFFF3EFE9),
-                    selectedColor: primaryColor,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(20),
-                      side: BorderSide(
-                        color: isSelected
-                            ? primaryColor
-                            : (isDark ? const Color(0xFF383838) : const Color(0xFFE5DFD5)),
-                        width: 0.8,
-                      ),
-                    ),
-                    onSelected: (_) {
-                      setState(() {
-                        _selectedHolding = holding;
-                      });
-                    },
-                  ),
-                );
-              },
-            ),
-          ),
-
-          const SizedBox(height: 8),
-          Divider(
-            height: 1,
-            thickness: 0.8,
-            color: isDark ? const Color(0xFF2C2C2C) : const Color(0xFFEBE6DD),
-          ),
-
-          // 세로 기사 피드 리스트
+          // ── 세로 기사 카드 피드 리스트 ──
           Expanded(
             child: displayNews.isEmpty
                 ? Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Icons.feed_outlined,
-                          size: 44,
-                          color: isDark ? Colors.grey[600] : Colors.grey[400],
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: cardBg,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: borderColor),
+                          ),
+                          child: Icon(
+                            Icons.feed_outlined,
+                            size: 30,
+                            color: mutedText,
+                          ),
                         ),
                         const SizedBox(height: 12),
                         Text(
                           '해당 종목의 최신 기사가 없습니다.',
                           style: TextStyle(
                             fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: isDark ? Colors.grey[400] : Colors.grey[600],
+                            fontWeight: FontWeight.w700,
+                            color: isDark
+                                ? Colors.grey[300]
+                                : const Color(0xFF3B3630),
                           ),
                         ),
                       ],
@@ -274,158 +370,220 @@ class _PortfolioNewsSheetState extends State<PortfolioNewsSheet> {
                       18,
                       14,
                       18,
-                      24 + math.max(
-                        MediaQuery.of(context).viewPadding.bottom,
-                        MediaQuery.of(context).padding.bottom,
-                      ),
+                      24 + systemBottomPadding,
                     ),
                     itemCount: displayNews.length,
-                    separatorBuilder: (_, __) => Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Divider(
-                        height: 1,
-                        thickness: 0.8,
-                        color: isDark ? const Color(0xFF2A2A2A) : const Color(0xFFEBE6DD),
-                      ),
-                    ),
+                    separatorBuilder: (_, __) => const SizedBox(height: 10),
                     itemBuilder: (context, index) {
                       final news = displayNews[index];
-                      final hasImage =
-                          news['imageUrl'] != null && news['imageUrl'].toString().isNotEmpty;
-                      final hasSummary =
-                          news['summary'] != null && news['summary'].toString().isNotEmpty;
+                      final hasImage = news['imageUrl'] != null &&
+                          news['imageUrl'].toString().isNotEmpty;
+                      final hasSummary = news['summary'] != null &&
+                          news['summary'].toString().isNotEmpty;
+                      final holdingName =
+                          news['holdingName']?.toString() ?? '';
+                      final symbol = news['symbol']?.toString() ?? '';
+                      final publisher = news['publisher']?.toString() ?? '';
+                      final timeText =
+                          _formatTime(news['providerPublishTime']);
 
-                      return InkWell(
-                        onTap: () async {
-                          final url = Uri.parse(news['link']);
-                          try {
-                            if (await canLaunchUrl(url)) {
-                              await launchUrl(
-                                url,
-                                mode: LaunchMode.inAppBrowserView,
-                              );
-                            }
-                          } catch (e) {
-                            debugPrint('Error launching news url: $e');
-                          }
-                        },
-                        borderRadius: BorderRadius.circular(12),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              // 1. 상단 메타 (종목 뱃지 + 언론사 + 시간)
-                              Row(
-                                children: [
-                                  Container(
-                                    padding:
-                                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: primaryColor.withValues(alpha: 0.1),
-                                      borderRadius: BorderRadius.circular(5),
-                                    ),
-                                    child: Text(
-                                      news['symbol'] != null &&
-                                              news['symbol'].toString().isNotEmpty
-                                          ? '${news['holdingName']} (${news['symbol']})'
-                                          : news['holdingName'] ?? '',
-                                      style: TextStyle(
-                                        color: primaryColor,
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    news['publisher'] ?? '',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: isDark ? Colors.grey[400] : const Color(0xFF7A7265),
-                                    ),
-                                  ),
-                                  Text(
-                                    ' • ',
-                                    style: TextStyle(
-                                      fontSize: 9,
-                                      color: isDark ? Colors.grey[600] : const Color(0xFFA8A095),
-                                    ),
-                                  ),
-                                  Text(
-                                    _formatTime(news['providerPublishTime']),
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w500,
-                                      color: isDark ? Colors.grey[500] : const Color(0xFF8C847A),
-                                    ),
-                                  ),
-                                  const Spacer(),
-                                  Icon(
-                                    Icons.arrow_forward_ios_rounded,
-                                    size: 10,
-                                    color: isDark ? Colors.grey[600] : const Color(0xFFA8A095),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-
-                              // 2. 중단 (제목 + 요약문 및 썸네일)
-                              Row(
+                      return Container(
+                        decoration: BoxDecoration(
+                          color: cardBg,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: borderColor, width: 0.8),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black
+                                  .withValues(alpha: isDark ? 0.2 : 0.03),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: () async {
+                              final rawLink = news['link']?.toString() ?? '';
+                              if (rawLink.isEmpty) return;
+                              final url = Uri.parse(rawLink);
+                              try {
+                                if (await canLaunchUrl(url)) {
+                                  await launchUrl(
+                                    url,
+                                    mode: LaunchMode.inAppBrowserView,
+                                  );
+                                }
+                              } catch (e) {
+                                debugPrint('Error launching news url: $e');
+                              }
+                            },
+                            borderRadius: BorderRadius.circular(16),
+                            child: Padding(
+                              padding: const EdgeInsets.all(15),
+                              child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          news['title'] ?? '',
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w700,
-                                            height: 1.35,
-                                            color: isDark ? Colors.white : const Color(0xFF1E1E1E),
-                                            letterSpacing: -0.2,
+                                  // 1. 상단 메타 (종목 배지 + 심볼 | 발행 시간)
+                                  Row(
+                                    children: [
+                                      Flexible(
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 7, vertical: 2.5),
+                                          decoration: BoxDecoration(
+                                            color: primaryColor.withValues(
+                                                alpha: isDark ? 0.2 : 0.1),
+                                            borderRadius:
+                                                BorderRadius.circular(6),
                                           ),
-                                        ),
-                                        if (hasSummary) ...[
-                                          const SizedBox(height: 5),
-                                          Text(
-                                            news['summary'] ?? '',
-                                            maxLines: 2,
+                                          child: Text(
+                                            symbol.isNotEmpty
+                                                ? '$holdingName · $symbol'
+                                                : holdingName,
+                                            maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w400,
                                               color: isDark
-                                                  ? Colors.grey[400]
-                                                  : const Color(0xFF78716C),
-                                              height: 1.35,
+                                                  ? const Color(0xFF34D399)
+                                                  : primaryColor,
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w800,
                                             ),
                                           ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                  if (hasImage) ...[
-                                    const SizedBox(width: 12),
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(10),
-                                      child: Image.network(
-                                        news['imageUrl'],
-                                        width: 62,
-                                        height: 62,
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                      const SizedBox(width: 10),
+                                      if (timeText.isNotEmpty)
+                                        Text(
+                                          timeText,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w500,
+                                            color: mutedText,
+                                            fontFeatures: _newsTabularFigures,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+
+                                  // 2. 중단 (기사 헤드라인 + 요약 + 썸네일)
+                                  Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              news['title']?.toString() ?? '',
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 14.5,
+                                                fontWeight: FontWeight.w800,
+                                                height: 1.38,
+                                                color: isDark
+                                                    ? Colors.white
+                                                    : const Color(0xFF1A1A1A),
+                                                letterSpacing: -0.25,
+                                              ),
+                                            ),
+                                            if (hasSummary) ...[
+                                              const SizedBox(height: 5),
+                                              Text(
+                                                news['summary'].toString(),
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w400,
+                                                  color: mutedText,
+                                                  height: 1.42,
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                      if (hasImage) ...[
+                                        const SizedBox(width: 12),
+                                        Container(
+                                          decoration: BoxDecoration(
+                                            borderRadius:
+                                                BorderRadius.circular(11),
+                                            border: Border.all(
+                                              color: borderColor,
+                                              width: 0.6,
+                                            ),
+                                          ),
+                                          child: ClipRRect(
+                                            borderRadius:
+                                                BorderRadius.circular(10.5),
+                                            child: Image.network(
+                                              news['imageUrl'].toString(),
+                                              width: 68,
+                                              height: 68,
+                                              fit: BoxFit.cover,
+                                              errorBuilder: (_, __, ___) =>
+                                                  const SizedBox.shrink(),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+
+                                  // 3. 하단 (언론사 + 기사 원문 보기)
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          publisher,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: isDark
+                                                ? Colors.grey[500]
+                                                : const Color(0xFF948C80),
+                                          ),
+                                        ),
+                                      ),
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            '원문 보기',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                              color: isDark
+                                                  ? const Color(0xFF34D399)
+                                                  : primaryColor,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 2),
+                                          Icon(
+                                            Icons.open_in_new_rounded,
+                                            size: 11.5,
+                                            color: isDark
+                                                ? const Color(0xFF34D399)
+                                                : primaryColor,
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
                                 ],
                               ),
-                            ],
+                            ),
                           ),
                         ),
                       );

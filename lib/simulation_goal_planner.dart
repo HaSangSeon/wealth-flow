@@ -66,6 +66,10 @@ class GoalPlannerView extends StatelessWidget {
     }
   }
 
+  static const int maxSimulationYears = 50;
+  static const double maxSuggestedAnnualReturn = 20.0;
+  static const double maxSuggestedMonthlyContribution = 1000000000.0; // 월 10억 원 상한
+
   double _calculateFutureValue(double start, double monthly, double rate, double growth, int yearsCount) {
     return calculateCompoundFutureValue(
       initialAsset: start,
@@ -77,52 +81,71 @@ class GoalPlannerView extends StatelessWidget {
     );
   }
 
-  double _calculateRequiredMonthlyContribution(int remainingYears) {
-    double low = 0.0;
-    double high = (targetAmount / (remainingYears * 12).clamp(1, 1200)) * 2.5;
-    if (high < monthlyContribution * 2) {
-      high = monthlyContribution * 2;
+  double? _calculateRequiredMonthlyContribution(int remainingYears) {
+    if (remainingYears <= 0 || targetAmount <= 0) return null;
+    if (_calculateFutureValue(currentValue, monthlyContribution, annualReturn, contributionGrowth, remainingYears) >= targetAmount) {
+      return monthlyContribution;
     }
-    for (int i = 0; i < 50; i++) {
-      double mid = (low + high) / 2;
-      double fv = _calculateFutureValue(currentValue, mid, annualReturn, contributionGrowth, remainingYears);
+
+    double low = monthlyContribution > 0 ? monthlyContribution : 0.0;
+    double high = (targetAmount / (remainingYears * 12).clamp(1, 1200));
+    if (high < low * 2) high = low * 2;
+    if (high < 100000.0) high = 100000.0;
+
+    // 상한을 동적으로 확장하여 음수 수익률 등에서도 목표 달성 구간을 반드시 포함
+    while (_calculateFutureValue(currentValue, high, annualReturn, contributionGrowth, remainingYears) < targetAmount) {
+      if (high >= maxSuggestedMonthlyContribution) {
+        return null;
+      }
+      high = (high * 2).clamp(0.0, maxSuggestedMonthlyContribution);
+    }
+
+    for (int i = 0; i < 60; i++) {
+      final mid = (low + high) / 2;
+      final fv = _calculateFutureValue(currentValue, mid, annualReturn, contributionGrowth, remainingYears);
       if (fv < targetAmount) {
         low = mid;
       } else {
         high = mid;
       }
     }
-    return high;
+
+    final result = high.ceilToDouble();
+    if (_calculateFutureValue(currentValue, result, annualReturn, contributionGrowth, remainingYears) < targetAmount) {
+      return null;
+    }
+    return result;
   }
 
   double _calculateMinimumMonthlyContribution(int remainingYears) {
     double low = 0.0;
     double high = monthlyContribution;
-    for (int i = 0; i < 50; i++) {
-      double mid = (low + high) / 2;
-      double fv = _calculateFutureValue(currentValue, mid, annualReturn, contributionGrowth, remainingYears);
+    for (int i = 0; i < 60; i++) {
+      final mid = (low + high) / 2;
+      final fv = _calculateFutureValue(currentValue, mid, annualReturn, contributionGrowth, remainingYears);
       if (fv < targetAmount) {
         low = mid;
       } else {
         high = mid;
       }
     }
-    return high;
+    return high.ceilToDouble().clamp(0.0, monthlyContribution);
   }
 
-  int _calculateRequiredYears(int remainingYears) {
-    for (int y = remainingYears; y <= 100; y++) {
-      double fv = _calculateFutureValue(currentValue, monthlyContribution, annualReturn, contributionGrowth, y);
+  int? _calculateRequiredYears(int remainingYears) {
+    if (remainingYears >= maxSimulationYears) return null;
+    for (int y = remainingYears + 1; y <= maxSimulationYears; y++) {
+      final fv = _calculateFutureValue(currentValue, monthlyContribution, annualReturn, contributionGrowth, y);
       if (fv >= targetAmount) {
         return y;
       }
     }
-    return remainingYears + 10;
+    return null;
   }
 
   int _calculateMinimumYears(int remainingYears) {
     for (int y = 1; y <= remainingYears; y++) {
-      double fv = _calculateFutureValue(currentValue, monthlyContribution, annualReturn, contributionGrowth, y);
+      final fv = _calculateFutureValue(currentValue, monthlyContribution, annualReturn, contributionGrowth, y);
       if (fv >= targetAmount) {
         return y;
       }
@@ -130,19 +153,28 @@ class GoalPlannerView extends StatelessWidget {
     return remainingYears;
   }
 
-  double _calculateRequiredReturn(int remainingYears) {
+  double? _calculateRequiredReturn(int remainingYears) {
+    if (annualReturn >= maxSuggestedAnnualReturn) return null;
+    if (_calculateFutureValue(currentValue, monthlyContribution, maxSuggestedAnnualReturn, contributionGrowth, remainingYears) < targetAmount) {
+      return null;
+    }
     double low = annualReturn;
-    double high = 100.0;
-    for (int i = 0; i < 50; i++) {
-      double mid = (low + high) / 2;
-      double fv = _calculateFutureValue(currentValue, monthlyContribution, mid, contributionGrowth, remainingYears);
+    double high = maxSuggestedAnnualReturn;
+    for (int i = 0; i < 60; i++) {
+      final mid = (low + high) / 2;
+      final fv = _calculateFutureValue(currentValue, monthlyContribution, mid, contributionGrowth, remainingYears);
       if (fv < targetAmount) {
         low = mid;
       } else {
         high = mid;
       }
     }
-    return high;
+    final rounded = (high * 10).ceil() / 10.0;
+    if (rounded > maxSuggestedAnnualReturn) return null;
+    if (_calculateFutureValue(currentValue, monthlyContribution, rounded, contributionGrowth, remainingYears) < targetAmount) {
+      return null;
+    }
+    return rounded;
   }
 
   @override
@@ -343,10 +375,14 @@ class GoalPlannerView extends StatelessWidget {
               const SizedBox(height: 3),
               Builder(
                 builder: (context) {
-                  final effectiveDivRate = dividendYield > 0 ? dividendYield : (annualReturn > 0 ? annualReturn : 4.0);
-                  final futureMonthlyDiv = (futureValue * (effectiveDivRate / 100)) / 12;
+                  final effectiveDivRate = dividendYield > 0 ? dividendYield : 0.0;
+                  final futureMonthlyDiv = effectiveDivRate > 0
+                      ? (futureValue * (effectiveDivRate / 100)) / 12
+                      : 0.0;
                   return Text(
-                    '은퇴 예상 월 배당금: 약 ${_formatKoreanAmount(futureMonthlyDiv)} (배당률 ${effectiveDivRate.toStringAsFixed(1)}% 기준)',
+                    effectiveDivRate > 0
+                        ? '은퇴 예상 월 배당금: 약 ${_formatKoreanAmount(futureMonthlyDiv)} (배당률 ${effectiveDivRate.toStringAsFixed(1)}% 기준)'
+                        : '은퇴 예상 월 배당금: 0원 (배당률 0.0% · 배당 없음)',
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
@@ -388,56 +424,102 @@ class GoalPlannerView extends StatelessWidget {
           Builder(
             builder: (context) {
               final reqContrib = _calculateRequiredMonthlyContribution(remainingYears);
-              final diff = reqContrib - monthlyContribution;
-              return _buildAdvisorCard(
-                context,
-                isDark,
-                title: '월 저축액 증액안',
-                icon: Icons.savings_outlined,
-                description: '매월 추가로 ${_formatKoreanAmount(diff)}을 더 납입하여 월 저축액을 ${_formatKoreanAmount(reqContrib)}으로 올려보세요.',
-                buttonText: '적용',
-                onTap: () {
-                  onMonthlyContributionChanged(reqContrib);
-                },
-              );
-            },
-          ),
-          Builder(
-            builder: (context) {
               final reqYears = _calculateRequiredYears(remainingYears);
-              final diff = reqYears - remainingYears;
-              return _buildAdvisorCard(
-                context,
-                isDark,
-                title: '목표 기간 연장안',
-                icon: Icons.update,
-                description: '은퇴/목표 시점을 $diff년 더 늘려서 목표 연도를 ${currentYear + reqYears}년으로 설정해보세요.',
-                buttonText: '적용',
-                onTap: () {
-                  onYearsChanged?.call(reqYears.clamp(1, 50));
-                  onTargetYearsChanged?.call(currentYear + reqYears);
-                },
-              );
-            },
-          ),
-          Builder(
-            builder: (context) {
               final reqReturn = _calculateRequiredReturn(remainingYears);
-              final diff = reqReturn - annualReturn;
-              if (reqReturn > 30.0) {
-                return const SizedBox.shrink();
+
+              final cards = <Widget>[];
+
+              if (reqContrib != null && reqContrib > monthlyContribution) {
+                final diff = reqContrib - monthlyContribution;
+                cards.add(
+                  _buildAdvisorCard(
+                    context,
+                    isDark,
+                    title: '월 저축액 증액안',
+                    icon: Icons.savings_outlined,
+                    description:
+                        '매월 추가로 ${_formatKoreanAmount(diff)}을 더 납입하여 월 저축액을 ${_formatKoreanAmount(reqContrib)}으로 올려보세요.',
+                    buttonText: '적용',
+                    onTap: () {
+                      onMonthlyContributionChanged(reqContrib);
+                    },
+                  ),
+                );
               }
-              return _buildAdvisorCard(
-                context,
-                isDark,
-                title: '수익률 향상안',
-                icon: Icons.trending_up,
-                description: '연 목표 수익률을 ${diff.toStringAsFixed(1)}% 더 올려서 ${reqReturn.toStringAsFixed(1)}%로 포트폴리오를 조정해보세요.',
-                buttonText: '적용',
-                onTap: () {
-                  onAnnualReturnChanged(reqReturn);
-                },
-              );
+
+              if (reqYears != null && reqYears > remainingYears) {
+                final diff = reqYears - remainingYears;
+                cards.add(
+                  _buildAdvisorCard(
+                    context,
+                    isDark,
+                    title: '목표 기간 연장안',
+                    icon: Icons.update,
+                    description:
+                        '은퇴/목표 시점을 $diff년 더 늘려서 목표 연도를 ${currentYear + reqYears}년으로 설정해보세요.',
+                    buttonText: '적용',
+                    onTap: () {
+                      onYearsChanged?.call(reqYears);
+                      onTargetYearsChanged?.call(currentYear + reqYears);
+                    },
+                  ),
+                );
+              }
+
+              if (reqReturn != null && reqReturn > annualReturn) {
+                final diff = reqReturn - annualReturn;
+                cards.add(
+                  _buildAdvisorCard(
+                    context,
+                    isDark,
+                    title: '수익률 향상안',
+                    icon: Icons.trending_up,
+                    description:
+                        '연 목표 수익률을 ${diff.toStringAsFixed(1)}% 더 올려서 ${reqReturn.toStringAsFixed(1)}%로 포트폴리오를 조정해보세요.',
+                    buttonText: '적용',
+                    onTap: () {
+                      onAnnualReturnChanged(reqReturn);
+                    },
+                  ),
+                );
+              }
+
+              if (cards.isEmpty) {
+                return Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF242424) : const Color(0xFFF9F7F3),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: isDark ? const Color(0xFF333333) : const Color(0xFFE5E0D7),
+                      width: 0.8,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.info_outline_rounded,
+                        color: isDark ? Colors.grey[400] : const Color(0xFF7A7265),
+                        size: 20,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          '현재 설정 조건(투자 기간 최대 $maxSimulationYears년, 연 수익률 최대 ${maxSuggestedAnnualReturn.toStringAsFixed(0)}%)만으로는 목표 달성이 어렵습니다. 목표 금액·월 납입액·수익률을 함께 조정해 보세요.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.4,
+                            color: isDark ? Colors.grey[300] : const Color(0xFF5E574E),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }
+
+              return Column(children: cards);
             },
           ),
         ] else ...[
@@ -612,7 +694,7 @@ class GoalProgressGauge extends StatelessWidget {
     required this.currentValue,
     required this.targetAmount,
     required this.annualReturn,
-    this.dividendYield = 3.0,
+    this.dividendYield = 0.0,
     this.actualMonthlyDividend = 0.0,
     required this.futureValue,
     required this.years,
@@ -658,12 +740,22 @@ class GoalProgressGauge extends StatelessWidget {
         ? (futureValue / targetAmount * 100).clamp(0.0, 100.0) 
         : 0.0;
         
-    final double targetRate = dividendYield > 0 ? dividendYield : (annualReturn > 0 ? annualReturn : 4.0);
-    final double targetMonthlyDividend = (targetAmount * (targetRate / 100)) / 12;
-    // 은퇴 시점 미래 예상 월 배당금
-    final double futureMonthlyDividend = (futureValue * (targetRate / 100)) / 12;
+    final double effectiveDividendYield = dividendYield > 0 ? dividendYield : 0.0;
+    final double targetMonthlyDividend = effectiveDividendYield > 0
+        ? (targetAmount * (effectiveDividendYield / 100)) / 12
+        : 0.0;
+    // 은퇴 시점 미래 예상 월 배당금 (배당률이 0이면 0원)
+    final double futureMonthlyDividend = effectiveDividendYield > 0
+        ? (futureValue * (effectiveDividendYield / 100)) / 12
+        : 0.0;
 
     ({String title, String desc}) getMilestoneInfo(double monthly) {
+      if (effectiveDividendYield <= 0 || monthly <= 0) {
+        return (
+          title: "배당 없음 (배당률 0%)",
+          desc: "현재 설정된 배당률이 0%입니다. 배당 종목을 추가하거나 배당률을 설정하면 은퇴 월 배당금이 계산됩니다",
+        );
+      }
       if (monthly < 10000) {
         return (
           title: "커피 한 잔의 여유 ☕️",
@@ -767,9 +859,9 @@ class GoalProgressGauge extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  '${percent.toStringAsFixed(1)}% 달성',
+                  '예상 달성률 ${percent.toStringAsFixed(1)}%',
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w800,
                     color: isDark ? const Color(0xFF34D399) : primaryColor,
                   ),
@@ -943,7 +1035,7 @@ class GoalProgressGauge extends StatelessWidget {
                   ),
                   const SizedBox(width: 4),
                   Text(
-                    '(${dividendYield > 0 ? "배당률" : "수익률"} ${targetRate.toStringAsFixed(1)}%)',
+                    '(배당률 ${effectiveDividendYield.toStringAsFixed(1)}%)',
                     style: TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w600,

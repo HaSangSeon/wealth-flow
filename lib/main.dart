@@ -23,6 +23,8 @@ import 'asset_tab.dart';
 import 'simulation_tab.dart';
 import 'pension_tax_tab.dart';
 import 'holding_form_sheet.dart';
+import 'quantity_adjustment_sheet.dart';
+import 'asset_history.dart';
 import 'profile_sheet.dart';
 import 'portfolio_allocation_card.dart';
 import 'portfolio_news_carousel.dart';
@@ -709,6 +711,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
   int _currentIndex = 0;
   late List<Holding> _holdings;
   late SimulationSettings _settings;
+  late List<AssetHistorySnapshot> _assetHistory;
   bool _isSyncing = false;
   bool _pendingResync = false;
   bool _isAppResumed = true;
@@ -721,6 +724,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
     themeNotifier.addListener(_updateWidget);
     _holdings = widget.storage.loadHoldings();
     _settings = widget.storage.loadSettings();
+    _assetHistory = widget.storage.loadAssetHistory();
     _updateWidget();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkAndSyncPrices();
@@ -758,6 +762,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
     setState(() {
       _holdings = widget.storage.loadHoldings();
       _settings = widget.storage.loadSettings();
+      _assetHistory = widget.storage.loadAssetHistory();
     });
     _updateWidget();
     _checkAndSyncPrices();
@@ -827,8 +832,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
 
       // Always fetch the latest USD-KRW exchange rate first on sync
       bool usdRateUpdated = false;
+      final Map<String, double?> liveExchangeRates = {};
       try {
         final double? usdRate = await yahooService.fetchExchangeRate('USD');
+        liveExchangeRates['USD'] = usdRate;
         if (usdRate != null && widget.storage.activeProfileId == syncProfileId) {
           widget.storage.lastExchangeRate = usdRate;
           usdRateUpdated = true;
@@ -848,7 +855,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
           .map((h) => h.symbol!)
           .toSet();
 
-      final Map<String, ({double price, double rawPrice, String currency, List<Map<String, dynamic>>? dividends})> syncedQuotes = {};
+      final Map<String, ({double price, double rawPrice, String currency, List<Map<String, dynamic>>? dividends, bool hasLivePrice})> syncedQuotes = {};
 
       for (final symbol in symbolsToSync) {
         if (!mounted || widget.storage.activeProfileId != syncProfileId) return;
@@ -859,14 +866,23 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
           final currency = (details['currency'] as String?)?.toUpperCase() ?? 'USD';
 
           double price = rawPrice;
+          bool hasLivePrice = true;
           if (currency != 'KRW') {
-            double? exchangeRate = await yahooService.fetchExchangeRate(currency);
+            double? liveRate;
+            if (liveExchangeRates.containsKey(currency)) {
+              liveRate = liveExchangeRates[currency];
+            } else {
+              liveRate = await yahooService.fetchExchangeRate(currency);
+              liveExchangeRates[currency] = liveRate;
+            }
+            double? exchangeRate = liveRate;
             if (exchangeRate != null) {
               if (currency == 'USD' && widget.storage.activeProfileId == syncProfileId) {
                 widget.storage.lastExchangeRate = exchangeRate;
                 usdRateUpdated = true;
               }
             } else {
+              hasLivePrice = false;
               // 환율 조회 실패 시 고정 환율로 덮어쓰지 않고 기존 보유 종목의 적용 환율 또는 마지막 저장 환율 유지
               final existingWithRate = _holdings
                   .where((h) =>
@@ -891,6 +907,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
             rawPrice: rawPrice,
             currency: currency,
             dividends: fetchedDividends,
+            hasLivePrice: hasLivePrice,
           );
         }
       }
@@ -949,9 +966,34 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
       final bool syncSucceeded = symbolsToSync.isEmpty
           ? usdRateUpdated
           : syncedQuotes.isNotEmpty;
+      final currentSymbols = _holdings
+          .where((h) =>
+              h.symbol != null &&
+              h.symbol!.isNotEmpty &&
+              (h.type == AssetType.usStock ||
+                  h.type == AssetType.koreanStock ||
+                  h.type == AssetType.etf))
+          .map((h) => h.symbol!)
+          .toSet();
+      final bool allQuotesSynced = currentSymbols.isEmpty
+          ? usdRateUpdated
+          : currentSymbols.every(
+              (s) => syncedQuotes.containsKey(s) && syncedQuotes[s]!.hasLivePrice,
+            );
+
       if (syncSucceeded && mounted && widget.storage.activeProfileId == syncProfileId) {
         widget.storage.lastSyncedAt = DateTime.now();
-        if (!hasUpdates) {
+        bool historyRecorded = false;
+        if (allQuotesSynced && _holdings.isNotEmpty) {
+          widget.storage.recordDailyAssetSnapshot(
+            holdings: _holdings,
+            date: DateTime.now(),
+            profileId: syncProfileId,
+          );
+          _assetHistory = widget.storage.loadAssetHistory(profileId: syncProfileId);
+          historyRecorded = true;
+        }
+        if (!hasUpdates || historyRecorded) {
           setState(() {});
         }
       }
@@ -1048,6 +1090,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
               AssetManagementTab(
                 storage: widget.storage,
                 holdings: _holdings,
+                assetHistory: _assetHistory,
                 currentValue: _currentValue,
                 lastSyncedAt: widget.storage.lastSyncedAt,
                 lastExchangeRate: widget.storage.lastExchangeRate,
@@ -1058,6 +1101,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
                 }),
                 onAdd: _openAddHoldingSheet,
                 onEdit: _openEditHoldingSheet,
+                onAdjustQuantity: _openQuantityAdjustment,
                 onDelete: _confirmDelete,
                 onRefresh: _syncPrices,
                 onPremiumChanged: () => setState(() {}),
@@ -1402,6 +1446,22 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
     }
   }
 
+  void _openQuantityAdjustment(Holding holding, double delta) {
+    if (holding.type == AssetType.cash) return;
+    final index = _holdings.indexOf(holding);
+    if (index < 0) return;
+
+    final effectiveDelta = (delta < 0 && holding.quantity + delta < 0)
+        ? -holding.quantity
+        : delta;
+    if (effectiveDelta == 0) return;
+
+    HapticFeedback.lightImpact();
+    final updated = applyQuantityChange(holding, effectiveDelta);
+    setState(() => _holdings = List<Holding>.from(_holdings)..[index] = updated);
+    _saveAll();
+  }
+
   Future<void> _openEditHoldingSheet(Holding originalHolding) async {
     final index = _holdings.indexOf(originalHolding);
     if (index == -1) return;
@@ -1492,169 +1552,256 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
   }
 
   void _confirmDelete(Holding holding) {
-    showDialog(
+    showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      showDragHandle: false,
       builder: (ctx) {
         final isDark = Theme.of(ctx).brightness == Brightness.dark;
         final mediaQuery = MediaQuery.of(ctx);
-        final systemBottomPadding = math.max(mediaQuery.viewPadding.bottom, mediaQuery.padding.bottom);
+        final systemBottomPadding =
+            math.max(mediaQuery.viewPadding.bottom, mediaQuery.padding.bottom);
+        final surfaceBg = isDark ? const Color(0xFF1A1A1A) : Colors.white;
+        final cardBg =
+            isDark ? const Color(0xFF242424) : const Color(0xFFF8F6F1);
+        final borderColor =
+            isDark ? const Color(0xFF333333) : const Color(0xFFE7E2D8);
+        final mutedText =
+            isDark ? Colors.grey[400]! : const Color(0xFF7A7265);
+        final dangerColor =
+            isDark ? const Color(0xFFE06666) : const Color(0xFFC94444);
 
-        return Dialog(
-          backgroundColor: isDark ? const Color(0xFF202020) : Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
-            side: BorderSide(
-              color: isDark ? const Color(0xFF333333) : const Color(0xFFEAE5DC),
-              width: 1,
-            ),
-          ),
-          insetPadding: EdgeInsets.fromLTRB(
-            28,
-            24,
-            28,
-            math.max(24.0, systemBottomPadding + 16.0),
+        return Container(
+          decoration: BoxDecoration(
+            color: surfaceBg,
+            borderRadius:
+                const BorderRadius.vertical(top: Radius.circular(26)),
           ),
           child: Padding(
-            padding: const EdgeInsets.all(22),
+            padding: EdgeInsets.fromLTRB(
+              20,
+              12,
+              20,
+              systemBottomPadding > 0 ? (systemBottomPadding + 24.0) : 24.0,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // 경고 아이콘
-                Container(
-                  width: 54,
-                  height: 54,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEF4444).withValues(alpha: isDark ? 0.15 : 0.1),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.delete_outline_rounded,
-                    color: Color(0xFFEF4444),
-                    size: 28,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  '자산 삭제',
-                  style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.4,
-                    color: isDark ? Colors.white : const Color(0xFF1A1A1A),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '선택하신 자산을 목록에서 영구히 삭제할까요?',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: isDark ? Colors.grey[400] : const Color(0xFF7A7265),
-                    height: 1.4,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 18),
-                // 대상 자산 요약 카드
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF282828) : const Color(0xFFF7F5F0),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: isDark ? const Color(0xFF383838) : const Color(0xFFE5DFD5),
-                      width: 0.8,
+                // ── 상단 드래그 핸들 ──
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 14),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? Colors.grey[700]
+                          : const Color(0xFFDDD8CE),
+                      borderRadius: BorderRadius.circular(2),
                     ),
                   ),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: isDark ? const Color(0xFF333333) : const Color(0xFFEBE6DD),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(
-                          holding.type == AssetType.cash
-                              ? Icons.attach_money_rounded
-                              : Icons.show_chart_rounded,
-                          size: 20,
-                          color: const Color(0xFF176B5B),
-                        ),
+                ),
+
+                // ── 헤더 ──
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: dangerColor.withValues(alpha: 0.11),
+                        borderRadius: BorderRadius.circular(10),
                       ),
-                      const SizedBox(width: 12),
+                      child: Icon(
+                        Icons.delete_outline_rounded,
+                        color: dangerColor,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '자산 삭제',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.4,
+                              color: isDark
+                                  ? Colors.white
+                                  : const Color(0xFF1A1A1A),
+                            ),
+                          ),
+                          const SizedBox(height: 1),
+                          Text(
+                            '선택하신 자산을 보유 목록에서 삭제할까요?',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: mutedText,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close_rounded),
+                      iconSize: 20,
+                      color: mutedText,
+                      padding: EdgeInsets.zero,
+                      constraints:
+                          const BoxConstraints(minWidth: 32, minHeight: 32),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+
+                // ── 대상 자산 요약 카드 ──
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 15, vertical: 14),
+                  decoration: BoxDecoration(
+                    color: cardBg,
+                    borderRadius: BorderRadius.circular(15),
+                    border: Border.all(color: borderColor, width: 0.8),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              holding.name,
-                              style: TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w700,
-                                color: isDark ? Colors.white : const Color(0xFF1A1A1A),
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    holding.name,
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.3,
+                                      color: isDark
+                                          ? Colors.white
+                                          : const Color(0xFF1A1A1A),
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF176B5B)
+                                        .withValues(alpha: isDark ? 0.2 : 0.1),
+                                    borderRadius: BorderRadius.circular(5),
+                                  ),
+                                  child: Text(
+                                    holding.account.label,
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: isDark
+                                          ? const Color(0xFF34D399)
+                                          : const Color(0xFF176B5B),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 2),
+                            const SizedBox(height: 4),
                             Text(
-                              '${holding.account.label} · ${holding.type == AssetType.cash ? '₩${formatNumber(holding.quantity)}' : '${formatQuantity(holding.quantity)}주'}',
+                              holding.type == AssetType.cash
+                                  ? '현금 자산'
+                                  : '${formatQuantity(holding.quantity)}주 · ${holding.formatOriginalPrice()}',
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w500,
-                                color: isDark ? Colors.grey[400] : const Color(0xFF8A8275),
+                                color: mutedText,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures()
+                                ],
                               ),
                             ),
                           ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        formatCurrencyFull(holding.value),
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w900,
+                          color: isDark
+                              ? Colors.white
+                              : const Color(0xFF1A1A1A),
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 12),
+
+                // ── 안내 문구 ──
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(
-                      Icons.info_outline_rounded,
-                      size: 13,
-                      color: isDark ? const Color(0xFFF87171) : const Color(0xFFDC2626),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1.5),
+                      child: Icon(
+                        Icons.info_outline_rounded,
+                        size: 13.5,
+                        color: mutedText,
+                      ),
                     ),
-                    const SizedBox(width: 4),
-                    Text(
-                      '삭제된 자산 데이터는 복구할 수 없습니다.',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w500,
-                        color: isDark ? const Color(0xFFF87171) : const Color(0xFFDC2626),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '현재 보유 목록에서만 삭제되며 복구할 수 없습니다. 과거 월별 자산 기록은 그대로 유지됩니다.',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          height: 1.4,
+                          color: mutedText,
+                        ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 22),
-                // 취소 / 삭제 액션 버튼
+                const SizedBox(height: 20),
+
+                // ── 취소 / 삭제 액션 버튼 ──
                 Row(
                   children: [
                     Expanded(
                       child: SizedBox(
-                        height: 48,
-                        child: OutlinedButton(
+                        height: 50,
+                        child: TextButton(
                           onPressed: () => Navigator.pop(ctx),
-                          style: OutlinedButton.styleFrom(
-                            side: BorderSide(
-                              color: isDark ? const Color(0xFF444444) : const Color(0xFFDDD8CE),
-                              width: 1,
-                            ),
+                          style: TextButton.styleFrom(
+                            backgroundColor: isDark
+                                ? const Color(0xFF2A2A2A)
+                                : const Color(0xFFF2EEE6),
+                            foregroundColor: isDark
+                                ? Colors.grey[200]
+                                : const Color(0xFF4A443D),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14),
                             ),
-                            foregroundColor: isDark ? Colors.grey[300] : const Color(0xFF4A443D),
                           ),
                           child: const Text(
                             '취소',
-                            style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ),
@@ -1662,23 +1809,25 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
                     const SizedBox(width: 10),
                     Expanded(
                       child: SizedBox(
-                        height: 48,
+                        height: 50,
                         child: FilledButton(
                           onPressed: () {
                             Navigator.pop(ctx);
-                            setState(() => _holdings = List.from(_holdings)..remove(holding));
+                            setState(() => _holdings =
+                                List.from(_holdings)..remove(holding));
                             _saveAll();
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
-                                content: Text("'${holding.name}' 자산이 삭제되었습니다."),
-                                backgroundColor: const Color(0xFFE53935),
+                                content:
+                                    Text("'${holding.name}' 자산이 삭제되었습니다."),
+                                backgroundColor: const Color(0xFF2B2620),
                                 behavior: SnackBarBehavior.floating,
                                 duration: const Duration(seconds: 2),
                               ),
                             );
                           },
                           style: FilledButton.styleFrom(
-                            backgroundColor: const Color(0xFFEF4444),
+                            backgroundColor: dangerColor,
                             elevation: 0,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14),
@@ -1687,7 +1836,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
                           child: const Text(
                             '삭제하기',
                             style: TextStyle(
-                              fontSize: 14.5,
+                              fontSize: 15,
                               fontWeight: FontWeight.w800,
                               color: Colors.white,
                             ),

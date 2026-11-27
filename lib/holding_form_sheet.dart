@@ -35,33 +35,8 @@ class _HoldingFormSheetState extends State<HoldingFormSheet> {
   final ValueNotifier<List<YahooFinanceSearchResult>> _searchResults =
       ValueNotifier([]);
   String _lastSearchQuery = '';
-  int _lastMatchedResultsCount = 0;
-  bool _isSearching = false;
   String? _selectedSymbol;
   int _priceRequestToken = 0;
-
-  static bool _isExplicitCashName(String raw) {
-    final norm = raw.trim().toLowerCase().replaceAll(RegExp(r'\s+'), '');
-    if (norm.isEmpty) return false;
-
-    const etfOrStockMarkers = [
-      'etf', 'kodex', 'tiger', 'ace', 'sol', 'rise', 'plus',
-      'kiwoom', 'koact', 'kosef', 'timefolio', 'hanaro', 'arirang',
-      'kbstar', '1q', 'hero', '코덱스', '타이거', '선물', '액티브',
-      '현금흐름', '인버스', '레버리지',
-    ];
-    if (etfOrStockMarkers.any((m) => norm.contains(m))) {
-      return false;
-    }
-
-    const cashTerms = [
-      '현금', '예금', '적금', '예수금', '파킹통장', '통장', '비상금',
-      '청약', '주택청약', '보증금', '생활비', '대기자금', '여유자금',
-      '목돈', '용돈', '지갑', '발행어음', '원화', '외화예금', '달러예금',
-      'cma', 'mmf', 'rp', 'cash', '기타',
-    ];
-    return cashTerms.any((term) => norm == term || norm.endsWith(term));
-  }
 
   @override
   void initState() {
@@ -77,9 +52,9 @@ class _HoldingFormSheetState extends State<HoldingFormSheet> {
     _priceController = TextEditingController(
       text: widget.initialHolding != null
           ? formatNumber(widget.initialHolding!.price)
-          : '1',
+          : '0',
     );
-    _type = widget.initialHolding?.type ?? AssetType.cash;
+    _type = widget.initialHolding?.type ?? AssetType.koreanStock;
     _selectedSymbol = widget.initialHolding?.symbol;
     _account = widget.initialHolding?.account ?? AccountType.general;
     _currency = widget.initialHolding?.currency;
@@ -122,16 +97,11 @@ class _HoldingFormSheetState extends State<HoldingFormSheet> {
       _priceRequestToken++;
       _isLoadingPrice.value = false;
       _searchResults.value = [];
-      _lastMatchedResultsCount = 0;
-      _isSearching = false;
       _lastSearchQuery = query;
       setState(() {
         _selectedSymbol = null;
-        _type = (widget.initialHolding != null &&
-                widget.initialHolding!.type != AssetType.cash)
-            ? widget.initialHolding!.type
-            : AssetType.cash;
-        _priceController.text = _type == AssetType.cash ? '1' : '0';
+        _type = widget.initialHolding?.type ?? AssetType.koreanStock;
+        _priceController.text = '0';
         _currency = null;
         _originalPrice = null;
         _dividends = null;
@@ -141,64 +111,22 @@ class _HoldingFormSheetState extends State<HoldingFormSheet> {
     if (query == _lastSearchQuery) return;
     _lastSearchQuery = query;
 
-    final isExplicitCash = _isExplicitCashName(trimmed);
-
     if (_selectedSymbol != null) {
       _priceRequestToken++;
       _isLoadingPrice.value = false;
       setState(() {
         _selectedSymbol = null;
-        _type = isExplicitCash
-            ? AssetType.cash
-            : (widget.initialHolding != null &&
-                    widget.initialHolding!.type != AssetType.cash
-                ? widget.initialHolding!.type
-                : AssetType.koreanStock);
-        _priceController.text = _type == AssetType.cash ? '1' : '0';
+        _type = widget.initialHolding?.type ?? AssetType.koreanStock;
+        _priceController.text = '0';
         _currency = null;
         _originalPrice = null;
         _dividends = null;
       });
-    } else if (isExplicitCash && _type != AssetType.cash) {
-      setState(() {
-        _type = AssetType.cash;
-        _priceController.text = '1';
-      });
     }
 
-    _isSearching = true;
     final results = await _yahooService.searchStocks(query);
     if (_lastSearchQuery == query && mounted) {
-      _isSearching = false;
-      _lastMatchedResultsCount = results.length;
       _searchResults.value = results;
-
-      if (_selectedSymbol == null) {
-        if (isExplicitCash) {
-          if (_type != AssetType.cash) {
-            setState(() {
-              _type = AssetType.cash;
-              _priceController.text = '1';
-            });
-          }
-        } else if (results.isNotEmpty) {
-          if (_type == AssetType.cash) {
-            setState(() {
-              _type = AssetType.koreanStock;
-              _priceController.text = '0';
-            });
-          }
-        } else if (widget.initialHolding == null ||
-            widget.initialHolding!.type == AssetType.cash) {
-          if (!RegExp(r'^[A-Za-z0-9.\-]+$').hasMatch(trimmed) &&
-              _type != AssetType.cash) {
-            setState(() {
-              _type = AssetType.cash;
-              _priceController.text = '1';
-            });
-          }
-        }
-      }
     }
   }
 
@@ -304,354 +232,699 @@ class _HoldingFormSheetState extends State<HoldingFormSheet> {
     final isEditMode = widget.initialHolding != null;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final primaryColor = Theme.of(context).colorScheme.primary;
+    final accentEmerald =
+        isDark ? const Color(0xFF237A67) : const Color(0xFF156152);
 
-    final inputFillColor = isDark ? const Color(0xFF242424) : const Color(0xFFF7F5F0);
-    final borderColor = isDark ? const Color(0xFF383838) : const Color(0xFFE4DFD5);
+    final surfaceBg = isDark ? const Color(0xFF161616) : const Color(0xFFFAF8F4);
+    final cardBg = isDark ? const Color(0xFF212121) : Colors.white;
+    final inputFillColor =
+        isDark ? const Color(0xFF2A2A2A) : const Color(0xFFF6F3EC);
+    final borderColor =
+        isDark ? const Color(0xFF323232) : const Color(0xFFE7E2D8);
+    final mutedText = isDark ? Colors.grey[400]! : const Color(0xFF7A7265);
 
     final mediaQuery = MediaQuery.of(context);
     final bottomInset = mediaQuery.viewInsets.bottom;
-    final systemBottomPadding = math.max(mediaQuery.viewPadding.bottom, mediaQuery.padding.bottom);
+    final systemBottomPadding =
+        math.max(mediaQuery.viewPadding.bottom, mediaQuery.padding.bottom);
     final bottomSpacing = bottomInset > 0
-        ? (bottomInset + 20.0)
-        : (systemBottomPadding + 28.0);
+        ? (bottomInset + 16.0)
+        : (systemBottomPadding > 0 ? (systemBottomPadding + 24.0) : 24.0);
+    final maxSheetHeight = mediaQuery.size.height * 0.90;
+
+    final parsedQty =
+        double.tryParse(_quantityController.text.replaceAll(',', '')) ?? 0.0;
+    final parsedPrice =
+        double.tryParse(_priceController.text.replaceAll(',', '')) ?? 0.0;
+    final estimatedKrw =
+        _type == AssetType.cash ? parsedQty : (parsedQty * parsedPrice);
 
     return Container(
+      constraints: BoxConstraints(maxHeight: maxSheetHeight),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1A1A1A) : Colors.white,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      child: SingleChildScrollView(
-        child: Padding(
-          padding: EdgeInsets.only(
-            left: 20,
-            right: 20,
-            bottom: bottomSpacing,
-            top: 14,
+        color: surfaceBg,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.22),
+            blurRadius: 24,
+            offset: const Offset(0, -4),
           ),
-          child: Form(
-            key: _formKey,
-            child: Stack(
-              clipBehavior: Clip.none,
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // ── 상단 고정 헤더 ──
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 12, 14, 14),
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(26)),
+              border: Border(
+                bottom: BorderSide(color: borderColor, width: 0.7),
+              ),
+            ),
+            child: Column(
               children: [
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? Colors.grey[700]
+                          : const Color(0xFFDDD8CE),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    // ── 상단 드래그 핸들 ──
-                    Center(
-                      child: Container(
-                        width: 36,
-                        height: 4,
-                        margin: const EdgeInsets.only(bottom: 16),
-                        decoration: BoxDecoration(
-                          color: isDark ? Colors.grey[700] : const Color(0xFFDDD8CE),
-                          borderRadius: BorderRadius.circular(2),
-                        ),
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: primaryColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        isEditMode
+                            ? Icons.edit_note_rounded
+                            : Icons.add_chart_rounded,
+                        color: isDark ? const Color(0xFF34D399) : primaryColor,
+                        size: 20,
                       ),
                     ),
-
-                    // ── 헤더 (아이콘 + 타이틀 + 뱃지 + 닫기버튼) ──
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: primaryColor.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Icon(
-                            isEditMode ? Icons.edit_note_rounded : Icons.add_chart_rounded,
-                            color: primaryColor,
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          isEditMode ? '자산 수정' : '자산 추가',
-                          style: TextStyle(
-                            fontSize: 19,
-                            fontWeight: FontWeight.w800,
-                            color: isDark ? Colors.white : const Color(0xFF1A1A1A),
-                            letterSpacing: -0.4,
-                          ),
-                        ),
-                        if (_selectedSymbol != null && _selectedSymbol!.isNotEmpty) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: isDark ? const Color(0xFF2C2C2C) : const Color(0xFFEBE6DD),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              _selectedSymbol!,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: isDark ? Colors.grey[300] : const Color(0xFF5E574E),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Text(
+                                isEditMode ? '자산 수정' : '자산 추가',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                  color: isDark
+                                      ? Colors.white
+                                      : const Color(0xFF1A1A1A),
+                                  letterSpacing: -0.4,
+                                ),
                               ),
+                              if (_selectedSymbol != null &&
+                                  _selectedSymbol!.isNotEmpty) ...[
+                                const SizedBox(width: 7),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 7, vertical: 2.5),
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? const Color(0xFF2E2E2E)
+                                        : const Color(0xFFEBE6DD),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    _selectedSymbol!,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: isDark
+                                          ? Colors.grey[300]
+                                          : const Color(0xFF5E574E),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 1),
+                          Text(
+                            isEditMode
+                                ? '보유 계좌와 수량을 최신 상태로 수정합니다'
+                                : '국내·해외 주식 및 ETF 종목을 등록합니다',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: mutedText,
                             ),
                           ),
                         ],
-                        const Spacer(),
-                        IconButton(
-                          onPressed: () => Navigator.of(context).pop(),
-                          icon: const Icon(Icons.close_rounded),
-                          iconSize: 20,
-                          color: isDark ? Colors.grey[400] : const Color(0xFF8C847A),
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                        ),
-                      ],
+                      ),
                     ),
-                    const SizedBox(height: 18),
+                    IconButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close_rounded),
+                      iconSize: 20,
+                      color: mutedText,
+                      padding: EdgeInsets.zero,
+                      constraints:
+                          const BoxConstraints(minWidth: 34, minHeight: 34),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
 
-                    // ── 1. 종목명 검색 입력창 ──
-                    Text(
-                      '종목명 또는 심볼 검색',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: isDark ? Colors.grey[300] : const Color(0xFF5E574E),
+          // ── 스크롤 가능한 본문 영역 ──
+          Flexible(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(20, 14, 20, bottomSpacing),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // ── 카드 1: 종목 검색 & 보유 계좌 선택 ──
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: cardBg,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: borderColor, width: 0.8),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black
+                                .withValues(alpha: isDark ? 0.2 : 0.03),
+                            blurRadius: 10,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    TextFormField(
-                      focusNode: _searchFocusNode,
-                      controller: _nameController,
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w600,
-                        color: isDark ? Colors.white : const Color(0xFF1A1A1A),
-                      ),
-                      decoration: InputDecoration(
-                        hintText: '예: 삼성전자, AAPL, SCHD, 현금',
-                        hintStyle: TextStyle(
-                          fontSize: 13.5,
-                          color: isDark ? Colors.grey[500] : const Color(0xFFA8A095),
-                        ),
-                        filled: true,
-                        fillColor: inputFillColor,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                        prefixIcon: Icon(
-                          Icons.search_rounded,
-                          size: 20,
-                          color: isDark ? Colors.grey[400] : const Color(0xFF8C847A),
-                        ),
-                        suffixIcon: _nameController.text.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.cancel_rounded, size: 18),
-                                color: isDark ? Colors.grey[500] : const Color(0xFFA8A095),
-                                onPressed: () {
-                                  _nameController.clear();
-                                  _onSearchQueryChanged('');
-                                },
-                              )
-                            : null,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: borderColor, width: 0.8),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: borderColor, width: 0.8),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: primaryColor, width: 1.5),
-                        ),
-                      ),
-                      onChanged: _onSearchQueryChanged,
-                      validator: (value) {
-                        final trimmed = (value ?? '').trim();
-                        if (trimmed.isEmpty) {
-                          return '종목명을 입력해주세요';
-                        }
-                        if (_selectedSymbol == null) {
-                          if (_isExplicitCashName(trimmed)) {
-                            return null;
-                          }
-                          if (widget.initialHolding != null &&
-                              (widget.initialHolding!.symbol == null ||
-                                  widget.initialHolding!.symbol!.isEmpty) &&
-                              trimmed == widget.initialHolding!.name) {
-                            return null;
-                          }
-                          final isAsciiCodeLike =
-                              RegExp(r'^[A-Za-z0-9.\-]+$').hasMatch(trimmed);
-                          final canTreatAsCustomCash = !_isSearching &&
-                              _lastMatchedResultsCount == 0 &&
-                              !isAsciiCodeLike &&
-                              (widget.initialHolding == null ||
-                                  widget.initialHolding!.type == AssetType.cash);
-                          if (!canTreatAsCustomCash) {
-                            return '검색 결과 목록에서 종목을 선택해주세요';
-                          }
-                        }
-                        return null;
-                      },
-                    ),
-
-                    // 로딩 인디케이터
-                    ValueListenableBuilder<bool>(
-                      valueListenable: _isLoadingPrice,
-                      builder: (context, isLoading, _) {
-                        if (!isLoading) return const SizedBox.shrink();
-                        return Padding(
-                          padding: const EdgeInsets.only(top: 8, left: 4),
-                          child: Row(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // 1. 종목명 검색 입력창
+                          Row(
                             children: [
-                              SizedBox(
-                                width: 13,
-                                height: 13,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: primaryColor,
-                                ),
+                              Icon(
+                                Icons.search_rounded,
+                                size: 14,
+                                color: isDark
+                                    ? const Color(0xFF34D399)
+                                    : primaryColor,
                               ),
-                              const SizedBox(width: 8),
+                              const SizedBox(width: 5),
                               Text(
-                                '실시간 시세 및 최신 환율 조회 중...',
+                                '종목명',
                                 style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w500,
-                                  color: primaryColor,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: isDark
+                                      ? Colors.grey[200]
+                                      : const Color(0xFF3B3630),
                                 ),
                               ),
                             ],
                           ),
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 18),
+                          const SizedBox(height: 8),
+                          TextFormField(
+                            focusNode: _searchFocusNode,
+                            controller: _nameController,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: isDark
+                                  ? Colors.white
+                                  : const Color(0xFF1A1A1A),
+                            ),
+                            decoration: InputDecoration(
+                              hintText: '예: 삼성전자, 애플, SCHD',
+                              hintStyle: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: isDark
+                                    ? Colors.grey[500]
+                                    : const Color(0xFFA8A095),
+                              ),
+                              filled: true,
+                              fillColor: inputFillColor,
+                              contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 13),
+                              suffixIcon: _nameController.text.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(Icons.cancel_rounded,
+                                          size: 18),
+                                      color: isDark
+                                          ? Colors.grey[500]
+                                          : const Color(0xFFA8A095),
+                                      onPressed: () {
+                                        _nameController.clear();
+                                        _onSearchQueryChanged('');
+                                      },
+                                    )
+                                  : null,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide:
+                                    BorderSide(color: borderColor, width: 0.8),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide:
+                                    BorderSide(color: borderColor, width: 0.8),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: BorderSide(
+                                    color: accentEmerald, width: 1.5),
+                              ),
+                            ),
+                            onChanged: _onSearchQueryChanged,
+                            validator: (value) {
+                              final trimmed = (value ?? '').trim();
+                              if (trimmed.isEmpty) {
+                                return '종목명을 입력해주세요';
+                              }
+                              if (_selectedSymbol == null) {
+                                if (widget.initialHolding != null &&
+                                    (widget.initialHolding!.symbol == null ||
+                                        widget
+                                            .initialHolding!.symbol!.isEmpty) &&
+                                    trimmed == widget.initialHolding!.name) {
+                                  return null;
+                                }
+                                return '검색 결과 목록에서 종목을 선택해주세요';
+                              }
+                              return null;
+                            },
+                          ),
 
-                    // ── 2. 계좌 구분 (캡슐 버튼) ──
-                    Text(
-                      '보유 계좌 선택',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: isDark ? Colors.grey[300] : const Color(0xFF5E574E),
+                          // 실시간 검색 결과 드롭다운 (인라인 카드)
+                          ValueListenableBuilder<
+                              List<YahooFinanceSearchResult>>(
+                            valueListenable: _searchResults,
+                            builder: (context, results, _) {
+                              if (results.isEmpty) {
+                                return const SizedBox.shrink();
+                              }
+                              return Container(
+                                margin: const EdgeInsets.only(top: 8),
+                                constraints:
+                                    const BoxConstraints(maxHeight: 196),
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? const Color(0xFF282828)
+                                      : const Color(0xFFFCFBF8),
+                                  borderRadius: BorderRadius.circular(13),
+                                  border: Border.all(
+                                    color:
+                                        accentEmerald.withValues(alpha: 0.35),
+                                    width: 1,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                          alpha: isDark ? 0.35 : 0.08),
+                                      blurRadius: 12,
+                                      offset: const Offset(0, 4),
+                                    ),
+                                  ],
+                                ),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(13),
+                                  child: ListView.separated(
+                                    shrinkWrap: true,
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 4),
+                                    itemCount: results.length,
+                                    separatorBuilder: (context, index) =>
+                                        Divider(
+                                      height: 1,
+                                      color: isDark
+                                          ? const Color(0xFF353535)
+                                          : const Color(0xFFEDE8DF),
+                                    ),
+                                    itemBuilder: (context, index) {
+                                      final item = results[index];
+                                      return Material(
+                                        color: Colors.transparent,
+                                        child: InkWell(
+                                          onTap: () =>
+                                              _onSelectSearchResult(item),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 12, vertical: 10),
+                                            child: Row(
+                                              children: [
+                                                Container(
+                                                  padding:
+                                                      const EdgeInsets.all(6),
+                                                  decoration: BoxDecoration(
+                                                    color: primaryColor
+                                                        .withValues(alpha: 0.1),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            8),
+                                                  ),
+                                                  child: Icon(
+                                                    Icons.show_chart_rounded,
+                                                    size: 16,
+                                                    color: isDark
+                                                        ? const Color(
+                                                            0xFF34D399)
+                                                        : primaryColor,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 10),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                      Text(
+                                                        item.shortname,
+                                                        style: TextStyle(
+                                                          fontSize: 13.5,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          color: isDark
+                                                              ? Colors.white
+                                                              : const Color(
+                                                                  0xFF1A1A1A),
+                                                        ),
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                      ),
+                                                      const SizedBox(height: 1),
+                                                      Text(
+                                                        '${item.symbol} · ${item.exchange}',
+                                                        style: TextStyle(
+                                                          fontSize: 11,
+                                                          color: mutedText,
+                                                        ),
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+
+                          // 시세 조회 로딩 인디케이터
+                          ValueListenableBuilder<bool>(
+                            valueListenable: _isLoadingPrice,
+                            builder: (context, isLoading, _) {
+                              if (!isLoading) return const SizedBox.shrink();
+                              return Padding(
+                                padding: const EdgeInsets.only(top: 10, left: 2),
+                                child: Row(
+                                  children: [
+                                    SizedBox(
+                                      width: 13,
+                                      height: 13,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: isDark
+                                            ? const Color(0xFF34D399)
+                                            : primaryColor,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      '실시간 시세 및 최신 환율 조회 중...',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: isDark
+                                            ? const Color(0xFF34D399)
+                                            : primaryColor,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            child: Divider(
+                              height: 1,
+                              thickness: 0.7,
+                              color: borderColor,
+                            ),
+                          ),
+
+                          // 2. 계좌 구분 선택
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.account_balance_outlined,
+                                size: 14,
+                                color: isDark
+                                    ? const Color(0xFF34D399)
+                                    : primaryColor,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                '보유 계좌 선택',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: isDark
+                                      ? Colors.grey[200]
+                                      : const Color(0xFF3B3630),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: inputFillColor,
+                              borderRadius: BorderRadius.circular(12),
+                              border:
+                                  Border.all(color: borderColor, width: 0.7),
+                            ),
+                            child: Row(
+                              children: AccountType.values.map((account) {
+                                final isSelected =
+                                    (_account ?? AccountType.general) ==
+                                        account;
+                                return Expanded(
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () {
+                                      FocusScope.of(context).unfocus();
+                                      setState(() => _account = account);
+                                    },
+                                    child: AnimatedContainer(
+                                      duration:
+                                          const Duration(milliseconds: 180),
+                                      padding: const EdgeInsets.symmetric(
+                                          vertical: 9),
+                                      decoration: BoxDecoration(
+                                        color: isSelected
+                                            ? accentEmerald
+                                            : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(9),
+                                        boxShadow: isSelected
+                                            ? [
+                                                BoxShadow(
+                                                  color: accentEmerald
+                                                      .withValues(alpha: 0.24),
+                                                  blurRadius: 6,
+                                                  offset: const Offset(0, 2),
+                                                ),
+                                              ]
+                                            : null,
+                                      ),
+                                      child: Center(
+                                        child: Text(
+                                          account.label,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: isSelected
+                                                ? FontWeight.w800
+                                                : FontWeight.w600,
+                                            color: isSelected
+                                                ? Colors.white
+                                                : mutedText,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 12),
+
+                    // ── 카드 2: 보유 수량 / 금액 입력 ──
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.all(4),
+                      padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: inputFillColor,
-                        borderRadius: BorderRadius.circular(12),
+                        color: cardBg,
+                        borderRadius: BorderRadius.circular(18),
                         border: Border.all(color: borderColor, width: 0.8),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black
+                                .withValues(alpha: isDark ? 0.2 : 0.03),
+                            blurRadius: 10,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
                       ),
-                      child: Row(
-                        children: AccountType.values.map((account) {
-                          final isSelected = (_account ?? AccountType.general) == account;
-                          return Expanded(
-                            child: GestureDetector(
-                              onTap: () {
-                                FocusScope.of(context).unfocus();
-                                setState(() => _account = account);
-                              },
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 180),
-                                padding: const EdgeInsets.symmetric(vertical: 9),
-                                decoration: BoxDecoration(
-                                  color: isSelected
-                                      ? (isDark ? const Color(0xFF2E9E82) : primaryColor)
-                                      : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(9),
-                                  boxShadow: isSelected
-                                      ? [
-                                          BoxShadow(
-                                            color: Colors.black.withValues(alpha: 0.1),
-                                            blurRadius: 4,
-                                            offset: const Offset(0, 1),
-                                          )
-                                        ]
-                                      : null,
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    account.label,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.confirmation_number_outlined,
+                                    size: 14,
+                                    color: isDark
+                                        ? const Color(0xFF34D399)
+                                        : primaryColor,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    '보유 수량',
                                     style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                                      color: isSelected
-                                          ? Colors.white
-                                          : (isDark ? Colors.grey[400] : const Color(0xFF7A7265)),
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: isDark
+                                          ? Colors.grey[200]
+                                          : const Color(0xFF3B3630),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (estimatedKrw > 0)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: primaryColor.withValues(alpha: 0.1),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: Text(
+                                    '예상 ${formatCurrencyFull(estimatedKrw)}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: isDark
+                                          ? const Color(0xFF34D399)
+                                          : primaryColor,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures()
+                                      ],
                                     ),
                                   ),
                                 ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          TextFormField(
+                            controller: _quantityController,
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
+                            inputFormatters: [NumberInputFormatter()],
+                            onChanged: (_) => setState(() {}),
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w900,
+                              color: isDark
+                                  ? Colors.white
+                                  : const Color(0xFF1A1A1A),
+                              fontFeatures: const [
+                                FontFeature.tabularFigures()
+                              ],
+                            ),
+                            decoration: InputDecoration(
+                              hintText: '0',
+                              hintStyle: TextStyle(
+                                color: isDark
+                                    ? Colors.grey[500]
+                                    : const Color(0xFFA8A095),
+                              ),
+                              suffixText: '주',
+                              suffixStyle: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14.5,
+                                color: mutedText,
+                              ),
+                              filled: true,
+                              fillColor: inputFillColor,
+                              contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 14),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide:
+                                    BorderSide(color: borderColor, width: 0.8),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide:
+                                    BorderSide(color: borderColor, width: 0.8),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: BorderSide(
+                                    color: accentEmerald, width: 1.5),
                               ),
                             ),
-                          );
-                        }).toList(),
+                            validator: _numberValidator,
+                          ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(height: 18),
-
-                    // ── 3. 보유 수량 입력 ──
-                    Text(
-                      '보유 수량',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: isDark ? Colors.grey[300] : const Color(0xFF5E574E),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    TextFormField(
-                      controller: _quantityController,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      inputFormatters: [NumberInputFormatter()],
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: isDark ? Colors.white : const Color(0xFF1A1A1A),
-                      ),
-                      decoration: InputDecoration(
-                        hintText: '0',
-                        hintStyle: TextStyle(
-                          color: isDark ? Colors.grey[500] : const Color(0xFFA8A095),
-                        ),
-                        suffixText: _type == AssetType.cash ? '원' : '주',
-                        suffixStyle: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14,
-                          color: isDark ? Colors.grey[400] : const Color(0xFF7A7265),
-                        ),
-                        filled: true,
-                        fillColor: inputFillColor,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: borderColor, width: 0.8),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: borderColor, width: 0.8),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: primaryColor, width: 1.5),
-                        ),
-                      ),
-                      validator: _numberValidator,
                     ),
 
-                    // ── 4. 자동 연동 실시간 시세 카드 ──
+                    // ── 카드 3: 프리미엄 실시간 시세 & 평가액 히어로 카드 ──
                     if (_selectedSymbol != null) ...[
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 12),
                       Container(
                         width: double.infinity,
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: isDark ? const Color(0xFF222222) : const Color(0xFFF9F7F3),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: isDark ? const Color(0xFF333333) : const Color(0xFFE5E0D7),
-                            width: 0.8,
+                          gradient: LinearGradient(
+                            colors: isDark
+                                ? const [Color(0xFF144239), Color(0xFF1C5F52)]
+                                : const [Color(0xFF13584B), Color(0xFF1B7B69)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
                           ),
+                          borderRadius: BorderRadius.circular(18),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF13584B)
+                                  .withValues(alpha: isDark ? 0.3 : 0.2),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -662,129 +935,195 @@ class _HoldingFormSheetState extends State<HoldingFormSheet> {
                                   width: 7,
                                   height: 7,
                                   decoration: const BoxDecoration(
-                                    color: Color(0xFF22C55E),
+                                    color: Color(0xFF86EFAC),
                                     shape: BoxShape.circle,
                                   ),
                                 ),
                                 const SizedBox(width: 6),
-                                Text(
+                                const Text(
                                   '실시간 시장 데이터 연동',
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w700,
-                                    color: isDark ? Colors.grey[300] : const Color(0xFF6E675E),
+                                    color: Color(0xFFD6EAE5),
                                   ),
                                 ),
                                 const Spacer(),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 2.5),
                                   decoration: BoxDecoration(
-                                    color: primaryColor.withValues(alpha: 0.1),
-                                    borderRadius: BorderRadius.circular(5),
+                                    color: Colors.white.withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(20),
                                   ),
                                   child: Text(
                                     _type?.label ?? '주식',
-                                    style: TextStyle(
-                                      fontSize: 11,
+                                    style: const TextStyle(
+                                      fontSize: 10.5,
                                       fontWeight: FontWeight.w700,
-                                      color: primaryColor,
+                                      color: Colors.white,
                                     ),
                                   ),
                                 ),
                               ],
                             ),
-                            const Divider(height: 20, thickness: 0.7),
-                            if (_currency != null && _currency != 'KRW' && _originalPrice != null) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              height: 1,
+                              color: Colors.white.withValues(alpha: 0.16),
+                            ),
+                            const SizedBox(height: 12),
+                            if (_currency != null &&
+                                _currency != 'KRW' &&
+                                _originalPrice != null) ...[
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
                                     '시장 기준가 ($_currency)',
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: isDark ? Colors.grey[400] : const Color(0xFF7A7265),
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      color: Color(0xFFC4E1DA),
                                     ),
                                   ),
                                   Text(
                                     '${_currency == 'USD' ? '\$' : _currency == 'CAD' ? 'C\$' : _currency == 'JPY' ? '¥' : _currency == 'EUR' ? '€' : _currency == 'GBP' ? '£' : '$_currency '}${formatNumber(_originalPrice!)}',
-                                    style: TextStyle(
+                                    style: const TextStyle(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w700,
-                                      color: isDark ? Colors.white : const Color(0xFF1A1A1A),
+                                      color: Colors.white,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures()
+                                      ],
                                     ),
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 8),
+                              const SizedBox(height: 7),
                             ],
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Text(
-                                  _currency != null && _currency != 'KRW' ? '원화 환산 단가' : '주당 현재가',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: isDark ? Colors.grey[300] : const Color(0xFF4A443D),
+                                  _currency != null && _currency != 'KRW'
+                                      ? '원화 환산 단가'
+                                      : '주당 현재가',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: Color(0xFFC4E1DA),
                                   ),
                                 ),
                                 Text(
                                   '₩${_priceController.text}',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w900,
-                                    color: isDark ? const Color(0xFF34D399) : primaryColor,
+                                  style: const TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures()
+                                    ],
                                   ),
                                 ),
                               ],
                             ),
+                            if (estimatedKrw > 0) ...[
+                              const SizedBox(height: 10),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 9),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.13),
+                                  borderRadius: BorderRadius.circular(11),
+                                ),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    const Text(
+                                      '예상 평가금액',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFFE5F4F0),
+                                      ),
+                                    ),
+                                    Text(
+                                      formatCurrencyFull(estimatedKrw),
+                                      style: const TextStyle(
+                                        fontSize: 16.5,
+                                        fontWeight: FontWeight.w900,
+                                        color: Colors.white,
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures()
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
                     ],
                     const SizedBox(height: 12),
 
-                    // 안내 텍스트
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.info_outline_rounded,
-                          size: 13,
-                          color: isDark ? Colors.grey[500] : const Color(0xFF9E9790),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          '동일 계좌에 이미 있는 종목은 수량이 자동으로 합산됩니다.',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: isDark ? Colors.grey[400] : const Color(0xFF8C847A),
+                    // ── 안내 박스 ──
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? const Color(0xFF1F1F1F)
+                            : const Color(0xFFF2EEE6),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.info_outline_rounded,
+                            size: 14,
+                            color: mutedText,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: Text(
+                              '동일 계좌에 이미 있는 종목은 수량이 자동으로 합산됩니다.',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: mutedText,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 16),
 
-                    // ── 5. 저장 / 등록 버튼 ──
+                    // ── 하단 저장 / 추가 CTA 버튼 ──
                     ValueListenableBuilder<bool>(
                       valueListenable: _isLoadingPrice,
                       builder: (context, isLoading, _) {
                         return SizedBox(
                           width: double.infinity,
-                          height: 50,
+                          height: 52,
                           child: FilledButton(
                             onPressed: isLoading ? null : _submit,
                             style: FilledButton.styleFrom(
-                              backgroundColor: primaryColor,
+                              backgroundColor: accentEmerald,
                               shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
+                                borderRadius: BorderRadius.circular(15),
                               ),
                               elevation: 0,
                             ),
                             child: Text(
                               isLoading
                                   ? '시세 불러오는 중...'
-                                  : (widget.initialHolding == null ? '자산 추가하기' : '변경사항 저장하기'),
+                                  : (widget.initialHolding == null
+                                      ? '자산 추가하기'
+                                      : '변경사항 저장하기'),
                               style: const TextStyle(
                                 fontSize: 15.5,
                                 fontWeight: FontWeight.w800,
@@ -797,108 +1136,10 @@ class _HoldingFormSheetState extends State<HoldingFormSheet> {
                     ),
                   ],
                 ),
-
-                // ── 실시간 검색 드롭다운 플로팅 카드 ──
-                Positioned(
-                  top: 138,
-                  left: 0,
-                  right: 0,
-                  child: ValueListenableBuilder<List<YahooFinanceSearchResult>>(
-                    valueListenable: _searchResults,
-                    builder: (context, results, _) {
-                      if (results.isEmpty) {
-                        return const SizedBox.shrink();
-                      }
-                      return Container(
-                        height: 200,
-                        decoration: BoxDecoration(
-                          color: isDark ? const Color(0xFF262626) : Colors.white,
-                          borderRadius: BorderRadius.circular(14),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.12),
-                              blurRadius: 18,
-                              offset: const Offset(0, 8),
-                            ),
-                          ],
-                          border: Border.all(
-                            color: isDark ? const Color(0xFF3E3E3E) : const Color(0xFFDDD8CE),
-                            width: 0.9,
-                          ),
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(14),
-                          child: ListView.separated(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            itemCount: results.length,
-                            separatorBuilder: (context, index) => Divider(
-                              height: 1,
-                              color: isDark ? const Color(0xFF333333) : const Color(0xFFF0EBE1),
-                            ),
-                            itemBuilder: (context, index) {
-                              final item = results[index];
-                              return Material(
-                                color: Colors.transparent,
-                                child: InkWell(
-                                  onTap: () => _onSelectSearchResult(item),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                                    child: Row(
-                                      children: [
-                                        Container(
-                                          padding: const EdgeInsets.all(7),
-                                          decoration: BoxDecoration(
-                                            color: primaryColor.withValues(alpha: 0.1),
-                                            borderRadius: BorderRadius.circular(8),
-                                          ),
-                                          child: Icon(
-                                            Icons.show_chart_rounded,
-                                            color: primaryColor,
-                                            size: 18,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 11),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                item.shortname,
-                                                style: TextStyle(
-                                                  fontWeight: FontWeight.w700,
-                                                  fontSize: 14,
-                                                  color: isDark ? Colors.white : const Color(0xFF1A1A1A),
-                                                ),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                '${item.symbol} · ${item.exchange}',
-                                                style: TextStyle(
-                                                  fontSize: 11.5,
-                                                  color: isDark ? Colors.grey[400] : const Color(0xFF8C847A),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }

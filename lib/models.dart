@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'package:hive/hive.dart';
 import 'package:path_provider/path_provider.dart';
+import 'asset_history.dart';
 
 /// 계좌 구분
 enum AccountType {
@@ -424,6 +425,7 @@ class StorageService {
   static const _holdingsKey = 'holdings';
   static const _settingsKey = 'simulation_settings';
   static const _pensionSettingsKey = 'pension_tax_settings';
+  static const _assetHistoryKey = 'asset_history';
   static const _onboardingKey = 'onboarding_complete';
   static const _lastSyncedKey = 'last_synced_at';
   static const _displayUsdKey = 'display_usd';
@@ -471,6 +473,61 @@ class StorageService {
   String get _currentHoldingsKey => activeProfileId == 'default' ? _holdingsKey : '${_holdingsKey}_$activeProfileId';
   String get _currentSettingsKey => activeProfileId == 'default' ? _settingsKey : '${_settingsKey}_$activeProfileId';
   String get _currentPensionSettingsKey => activeProfileId == 'default' ? _pensionSettingsKey : '${_pensionSettingsKey}_$activeProfileId';
+
+  String _assetHistoryKeyForProfile(String profileId) =>
+      profileId == 'default' ? _assetHistoryKey : '${_assetHistoryKey}_$profileId';
+
+  /// 일별 자산 기록 로드 (날짜 오름차순)
+  List<AssetHistorySnapshot> loadAssetHistory({String? profileId}) {
+    final key = _assetHistoryKeyForProfile(profileId ?? activeProfileId);
+    final raw = _box.get(key);
+    if (raw == null) return [];
+    try {
+      final list = jsonDecode(raw as String) as List<dynamic>;
+      final parsed = list
+          .map((item) => AssetHistorySnapshot.fromJson(item as Map<String, dynamic>))
+          .toList();
+      parsed.sort((a, b) => a.date.compareTo(b.date));
+      return parsed;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// 일별 자산 기록 저장 (같은 날짜는 최신값으로 덮어쓰기, 날짜 오름차순)
+  void saveAssetHistory(
+    List<AssetHistorySnapshot> history, {
+    String? profileId,
+  }) {
+    final Map<String, AssetHistorySnapshot> dedup = {};
+    for (final snap in history) {
+      dedup[snap.date] = snap;
+    }
+    final sorted = dedup.values.toList()
+      ..sort((a, b) => a.date.compareTo(b.date));
+    final key = _assetHistoryKeyForProfile(profileId ?? activeProfileId);
+    _box.put(key, jsonEncode(sorted.map((s) => s.toJson()).toList()));
+  }
+
+  /// 시세 갱신 정상 완료 시 프로필별 하루 1개 기록 저장 (같은 날은 최신값으로 갱신)
+  AssetHistorySnapshot recordDailyAssetSnapshot({
+    required List<Holding> holdings,
+    DateTime? date,
+    String? profileId,
+  }) {
+    final targetProfileId = profileId ?? activeProfileId;
+    final snapshot = AssetHistorySnapshot.fromHoldings(
+      holdings: holdings,
+      date: date,
+    );
+    final existing = loadAssetHistory(profileId: targetProfileId);
+    final updated = [
+      ...existing.where((item) => item.date != snapshot.date),
+      snapshot,
+    ];
+    saveAssetHistory(updated, profileId: targetProfileId);
+    return snapshot;
+  }
 
   /// 모든 프로필의 총 자산 개수 조회 (프리미엄 제한용)
   int getTotalHoldingsCount() {
@@ -625,15 +682,18 @@ class StorageService {
       final hKey = profile.id == 'default' ? _holdingsKey : '${_holdingsKey}_${profile.id}';
       final sKey = profile.id == 'default' ? _settingsKey : '${_settingsKey}_${profile.id}';
       final pKey = profile.id == 'default' ? _pensionSettingsKey : '${_pensionSettingsKey}_${profile.id}';
+      final histKey = _assetHistoryKeyForProfile(profile.id);
 
       final holdingsRaw = _box.get(hKey);
       final settingsRaw = _box.get(sKey);
       final pensionRaw = _box.get(pKey);
+      final historyRaw = _box.get(histKey);
 
       profileDataMap[profile.id] = {
         'holdings': holdingsRaw != null ? jsonDecode(holdingsRaw as String) : [],
         'simulationSettings': settingsRaw != null ? jsonDecode(settingsRaw as String) : null,
         'pensionSettings': pensionRaw != null ? jsonDecode(pensionRaw as String) : null,
+        'assetHistory': historyRaw != null ? jsonDecode(historyRaw as String) : [],
       };
     }
     backupData['profileData'] = profileDataMap;
@@ -674,6 +734,7 @@ class StorageService {
         List<Holding> holdings,
         SimulationSettings? simSettings,
         PensionTaxSettings? pensionSettings,
+        List<AssetHistorySnapshot>? assetHistory,
       })> validatedProfileData = {};
       List<Holding>? validatedLegacyHoldings;
 
@@ -711,10 +772,23 @@ class StorageService {
             parsedPension = PensionTaxSettings.fromJson(data['pensionSettings'] as Map<String, dynamic>);
           }
 
+          List<AssetHistorySnapshot>? parsedHistory;
+          if (data.containsKey('assetHistory') && data['assetHistory'] != null) {
+            if (data['assetHistory'] is! List) return false;
+            final rawHistory = data['assetHistory'] as List;
+            parsedHistory = rawHistory.map((item) {
+              if (item is! Map<String, dynamic>) {
+                throw const FormatException('Invalid assetHistory item');
+              }
+              return AssetHistorySnapshot.fromJson(item);
+            }).toList();
+          }
+
           validatedProfileData[profileId] = (
             holdings: parsedHoldings,
             simSettings: parsedSim,
             pensionSettings: parsedPension,
+            assetHistory: parsedHistory,
           );
         }
       } else if (hasLegacyHoldings) {
@@ -745,6 +819,7 @@ class StorageService {
           final hKey = profileId == 'default' ? _holdingsKey : '${_holdingsKey}_$profileId';
           final sKey = profileId == 'default' ? _settingsKey : '${_settingsKey}_$profileId';
           final pKey = profileId == 'default' ? _pensionSettingsKey : '${_pensionSettingsKey}_$profileId';
+          final histKey = _assetHistoryKeyForProfile(profileId);
 
           _box.put(hKey, jsonEncode(bundle.holdings.map((h) => h.toJson()).toList()));
           if (bundle.simSettings != null) {
@@ -756,6 +831,11 @@ class StorageService {
             _box.put(pKey, jsonEncode(bundle.pensionSettings!.toJson()));
           } else {
             _box.delete(pKey);
+          }
+          if (bundle.assetHistory != null) {
+            saveAssetHistory(bundle.assetHistory!, profileId: profileId);
+          } else {
+            _box.delete(histKey);
           }
         });
       } else if (validatedLegacyHoldings != null) {
