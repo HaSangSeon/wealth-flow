@@ -220,7 +220,9 @@ class _SimulationTabState extends State<SimulationTab> {
                                 style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
                               ),
                               Text(
-                                '미래 자산 시뮬레이션',
+                                widget.storage.isAllProfilesMode
+                                    ? '전체 프로필 합산 · 미래 자산 시뮬레이션'
+                                    : '미래 자산 시뮬레이션',
                                 style: TextStyle(
                                   color: isDark ? Colors.grey[400] : const Color(0xFF6E675E),
                                   fontSize: 12,

@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'models.dart';
 import 'asset_history.dart';
@@ -32,6 +31,7 @@ class AssetManagementTab extends StatelessWidget {
     required this.onRefresh,
     required this.onPremiumChanged,
     required this.onProfileTap,
+    this.onTrySample,
     this.onDataRestored,
   });
 
@@ -51,6 +51,7 @@ class AssetManagementTab extends StatelessWidget {
   final Future<void> Function() onRefresh;
   final VoidCallback onPremiumChanged;
   final VoidCallback onProfileTap;
+  final VoidCallback? onTrySample;
   final VoidCallback? onDataRestored;
 
   @override
@@ -75,61 +76,199 @@ class AssetManagementTab extends StatelessWidget {
                       // 1. 헤더 (프로필 + 액션 버튼)
                       Row(
                         children: [
-                          GestureDetector(
-                            onTap: onProfileTap,
-                            child: Builder(
-                              builder: (context) {
-                                final activeProfile = storage.profiles.firstWhere(
-                                  (p) => p.id == storage.activeProfileId,
-                                  orElse: () => storage.profiles.first,
-                                );
-                                final avatarPath = activeProfile.avatarPath;
-                                final avatarAbsPath = storage.getAvatarAbsolutePath(avatarPath);
-                                final hasAvatar = avatarAbsPath != null && File(avatarAbsPath).existsSync();
-                                return Container(
-                                  width: 42,
-                                  height: 42,
-                                  decoration: BoxDecoration(
-                                    color: Theme.of(context).colorScheme.primary,
-                                    borderRadius: BorderRadius.circular(8),
-                                    image: hasAvatar
-                                        ? DecorationImage(
-                                            image: FileImage(File(avatarAbsPath)),
-                                            fit: BoxFit.cover,
-                                          )
-                                        : null,
-                                  ),
-                                  child: !hasAvatar
-                                      ? const Icon(Icons.account_balance_wallet,
-                                          color: Colors.white)
-                                      : null,
-                                );
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 12),
                           Expanded(
-                            child: GestureDetector(
-                              onTap: onProfileTap,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                onTap: onProfileTap,
+                                borderRadius: BorderRadius.circular(14),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 2),
+                                  child: Row(
                                     children: [
-                                      Text(
-                                        storage.profiles.firstWhere((p) => p.id == storage.activeProfileId, orElse: () => storage.profiles.first).name,
-                                        style: const TextStyle(
-                                            fontSize: 20, fontWeight: FontWeight.w800),
+                                      Builder(
+                                        builder: (context) {
+                                          if (storage.isAllProfilesMode) {
+                                            return Container(
+                                              width: 44,
+                                              height: 44,
+                                              decoration: BoxDecoration(
+                                                gradient: LinearGradient(
+                                                  colors: isDark
+                                                      ? const [
+                                                          Color(0xFF134E42),
+                                                          Color(0xFF1F7A68),
+                                                        ]
+                                                      : const [
+                                                          Color(0xFF104D42),
+                                                          Color(0xFF1D7A68),
+                                                        ],
+                                                  begin: Alignment.topLeft,
+                                                  end: Alignment.bottomRight,
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(13),
+                                                boxShadow: [
+                                                  BoxShadow(
+                                                    color: const Color(0xFF176B5B)
+                                                        .withValues(
+                                                            alpha: isDark
+                                                                ? 0.35
+                                                                : 0.22),
+                                                    blurRadius: 8,
+                                                    offset: const Offset(0, 3),
+                                                  ),
+                                                ],
+                                              ),
+                                              child: const Icon(
+                                                Icons.groups_rounded,
+                                                color: Colors.white,
+                                                size: 23,
+                                              ),
+                                            );
+                                          }
+                                          final profiles = storage.profiles;
+                                          final activeIndex =
+                                              ProfileVisualStyle.indexForProfile(
+                                            profiles,
+                                            storage.activeProfileId,
+                                          );
+                                          final activeProfile =
+                                              profiles[activeIndex];
+                                          final avatarAbsPath =
+                                              storage.getAvatarAbsolutePath(
+                                                  activeProfile.avatarPath);
+                                          return ProfileAvatarBadge(
+                                            name: activeProfile.name,
+                                            colorIndex: activeIndex,
+                                            avatarAbsPath: avatarAbsPath,
+                                            size: 44,
+                                            isCircle: false,
+                                            borderRadius: 13,
+                                            fontSize: 18,
+                                          );
+                                        },
                                       ),
-                                      const Icon(Icons.arrow_drop_down),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Flexible(
+                                                  child: Text(
+                                                    storage.isAllProfilesMode
+                                                        ? '전체 합산'
+                                                        : storage.profiles
+                                                            .firstWhere(
+                                                              (p) =>
+                                                                  p.id ==
+                                                                  storage
+                                                                      .activeProfileId,
+                                                              orElse: () => storage
+                                                                  .profiles
+                                                                  .first,
+                                                            )
+                                                            .name,
+                                                    style: const TextStyle(
+                                                      fontSize: 19.5,
+                                                      fontWeight: FontWeight.w800,
+                                                      letterSpacing: -0.4,
+                                                    ),
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                ),
+                                                if (storage
+                                                    .isAllProfilesMode) ...[
+                                                  const SizedBox(width: 6),
+                                                  Container(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                            horizontal: 6.5,
+                                                            vertical: 2),
+                                                    decoration: BoxDecoration(
+                                                      color: isDark
+                                                          ? const Color(
+                                                              0xFF1A3A32)
+                                                          : const Color(
+                                                              0xFFE8F5F1),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              20),
+                                                      border: Border.all(
+                                                        color: isDark
+                                                            ? const Color(
+                                                                    0xFF34D399)
+                                                                .withValues(
+                                                                    alpha: 0.3)
+                                                            : const Color(
+                                                                    0xFF176B5B)
+                                                                .withValues(
+                                                                    alpha: 0.2),
+                                                        width: 0.7,
+                                                      ),
+                                                    ),
+                                                    child: Text(
+                                                      '${storage.profiles.length}개 통합',
+                                                      style: TextStyle(
+                                                        fontSize: 10,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                        color: isDark
+                                                            ? const Color(
+                                                                0xFF34D399)
+                                                            : const Color(
+                                                                0xFF176B5B),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                                const SizedBox(width: 5),
+                                                Container(
+                                                  width: 20,
+                                                  height: 20,
+                                                  decoration: BoxDecoration(
+                                                    color: isDark
+                                                        ? const Color(0xFF282828)
+                                                        : const Color(0xFFECE7DD),
+                                                    shape: BoxShape.circle,
+                                                  ),
+                                                  child: Icon(
+                                                    Icons
+                                                        .keyboard_arrow_down_rounded,
+                                                    size: 16,
+                                                    color: isDark
+                                                        ? Colors.grey[300]
+                                                        : const Color(0xFF5E574E),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              storage.isAllProfilesMode
+                                                  ? '모든 프로필 통합 자산 및 배당 관리'
+                                                  : '내 자산 입력 및 관리',
+                                              style: TextStyle(
+                                                color: isDark
+                                                    ? Colors.grey[400]
+                                                    : const Color(0xFF7A7265),
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
                                     ],
                                   ),
-                                  const SizedBox(height: 2),
-                                  const Text(
-                                    '내 자산 입력 및 관리',
-                                    style: TextStyle(color: Colors.grey, fontSize: 11),
-                                  ),
-                                ],
+                                ),
                               ),
                             ),
                           ),
@@ -150,6 +289,7 @@ class AssetManagementTab extends StatelessWidget {
                         lastSyncedAt: lastSyncedAt,
                         lastExchangeRate: lastExchangeRate,
                         isSyncing: isSyncing,
+                        isAllProfilesMode: storage.isAllProfilesMode,
                         onRefresh: onRefresh,
                         onAdd: onAdd,
                       ),
@@ -280,38 +420,10 @@ class AssetManagementTab extends StatelessWidget {
                           const SizedBox(height: 14),
                           // 카드 내부 콘텐츠 (종목 목록 또는 빈 상태)
                           if (holdings.isEmpty)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
-                              child: Center(
-                                child: Column(
-                                  children: [
-                                    Container(
-                                      width: 56,
-                                      height: 56,
-                                      decoration: BoxDecoration(
-                                        color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.1),
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: Icon(
-                                        Icons.add_chart,
-                                        size: 28,
-                                        color: Theme.of(context).colorScheme.primary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 12),
-                                    const Text(
-                                      '아직 등록된 자산이 없습니다',
-                                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    const Text(
-                                      '자산 추가 버튼을 눌러 첫 종목을 등록해 보세요.',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(color: Colors.grey, fontSize: 13),
-                                    ),
-                                  ],
-                                ),
-                              ),
+                            _EmptyPortfolioStarter(
+                              isDark: isDark,
+                              onAdd: onAdd,
+                              onTrySample: onTrySample,
                             )
                           else
                             ListView.builder(
@@ -360,10 +472,12 @@ class AssetManagementTab extends StatelessWidget {
                                                         overflow: TextOverflow.ellipsis,
                                                       ),
                                                       const SizedBox(height: 5),
-                                                      Row(
-                                                        crossAxisAlignment: CrossAxisAlignment.center,
+                                                      Wrap(
+                                                        spacing: 5,
+                                                        runSpacing: 4,
+                                                        crossAxisAlignment: WrapCrossAlignment.center,
                                                         children: [
-                                                          if (holding.symbol != null && holding.symbol!.isNotEmpty) ...[
+                                                          if (holding.symbol != null && holding.symbol!.isNotEmpty)
                                                             Text(
                                                               holding.symbol!,
                                                               style: TextStyle(
@@ -372,8 +486,67 @@ class AssetManagementTab extends StatelessWidget {
                                                                 color: isDark ? Colors.grey[400] : const Color(0xFF8E867C),
                                                               ),
                                                             ),
-                                                            const SizedBox(width: 6),
-                                                          ],
+                                                          if (storage.isAllProfilesMode &&
+                                                              holding.ownerProfileName != null &&
+                                                              holding.ownerProfileName!.isNotEmpty)
+                                                            Builder(
+                                                              builder: (_) {
+                                                                final pIdx = ProfileVisualStyle
+                                                                    .indexForProfile(
+                                                                  storage.profiles,
+                                                                  holding.ownerProfileId,
+                                                                );
+                                                                final badgeAccent =
+                                                                    ProfileVisualStyle
+                                                                        .accentAt(
+                                                                  pIdx,
+                                                                  isDark: isDark,
+                                                                );
+                                                                return ConstrainedBox(
+                                                                  constraints: const BoxConstraints(maxWidth: 112),
+                                                                  child: Container(
+                                                                    padding: const EdgeInsets
+                                                                        .symmetric(
+                                                                        horizontal: 6,
+                                                                        vertical: 2),
+                                                                    decoration:
+                                                                        BoxDecoration(
+                                                                      color: badgeAccent
+                                                                          .withValues(
+                                                                              alpha: isDark
+                                                                                  ? 0.16
+                                                                                  : 0.1),
+                                                                      borderRadius:
+                                                                          BorderRadius
+                                                                              .circular(
+                                                                                  4),
+                                                                      border: Border.all(
+                                                                        color: badgeAccent
+                                                                            .withValues(
+                                                                                alpha: isDark
+                                                                                    ? 0.34
+                                                                                    : 0.24),
+                                                                        width: 0.5,
+                                                                      ),
+                                                                    ),
+                                                                    child: Text(
+                                                                      holding
+                                                                          .ownerProfileName!,
+                                                                      maxLines: 1,
+                                                                      overflow: TextOverflow.ellipsis,
+                                                                      style: TextStyle(
+                                                                        fontSize: 10,
+                                                                        fontWeight:
+                                                                            FontWeight
+                                                                                .w700,
+                                                                        color:
+                                                                            badgeAccent,
+                                                                      ),
+                                                                    ),
+                                                                  ),
+                                                                );
+                                                              },
+                                                            ),
                                                           Container(
                                                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                                             decoration: BoxDecoration(
@@ -660,6 +833,7 @@ class _TotalWealthHeroCard extends StatefulWidget {
     required this.lastSyncedAt,
     required this.lastExchangeRate,
     required this.isSyncing,
+    this.isAllProfilesMode = false,
     required this.onRefresh,
     required this.onAdd,
   });
@@ -669,6 +843,7 @@ class _TotalWealthHeroCard extends StatefulWidget {
   final DateTime? lastSyncedAt;
   final double lastExchangeRate;
   final bool isSyncing;
+  final bool isAllProfilesMode;
   final Future<void> Function() onRefresh;
   final VoidCallback onAdd;
 
@@ -751,9 +926,9 @@ class _TotalWealthHeroCardState extends State<_TotalWealthHeroCard> {
                 // ── 상단 라벨 & 유틸 버튼 (금액 숨김 / 시세 새로고침) ──
                 Row(
                   children: [
-                    const Text(
-                      '총 자산',
-                      style: TextStyle(
+                    Text(
+                      widget.isAllProfilesMode ? '가족·전체 합산 자산' : '총 자산',
+                      style: const TextStyle(
                         color: Color(0xFFD6EBE6),
                         fontSize: 13.5,
                         fontWeight: FontWeight.w700,
@@ -1045,6 +1220,171 @@ class _TotalWealthHeroCardState extends State<_TotalWealthHeroCard> {
               fontFeatures: _tabular,
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyPortfolioStarter extends StatelessWidget {
+  const _EmptyPortfolioStarter({
+    required this.isDark,
+    required this.onAdd,
+    this.onTrySample,
+  });
+
+  final bool isDark;
+  final VoidCallback onAdd;
+  final VoidCallback? onTrySample;
+
+  @override
+  Widget build(BuildContext context) {
+    final primaryColor = Theme.of(context).colorScheme.primary;
+    final emeraldAccent = isDark ? const Color(0xFF34D399) : primaryColor;
+    final mutedText = isDark ? Colors.grey[400]! : const Color(0xFF7A7265);
+    final borderColor =
+        isDark ? const Color(0xFF333333) : const Color(0xFFE5E0D7);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 18, 6, 12),
+      child: Column(
+        children: [
+          Container(
+            width: 58,
+            height: 58,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: isDark
+                    ? const [Color(0xFF15453A), Color(0xFF1E6354)]
+                    : const [Color(0xFFE7F5F1), Color(0xFFD4ECE5)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: primaryColor.withValues(alpha: isDark ? 0.28 : 0.12),
+                  blurRadius: 14,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Icon(
+              Icons.add_chart_rounded,
+              size: 27,
+              color: emeraldAccent,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            '나만의 포트폴리오를 시작해 보세요',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.35,
+              color: isDark ? Colors.white : const Color(0xFF1A1A1A),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '로그인·마이데이터 없이 보유 종목만 등록하면\n배당 달력과 은퇴 시뮬레이션이 자동 완성됩니다.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.48,
+              color: mutedText,
+            ),
+          ),
+          const SizedBox(height: 18),
+          SizedBox(
+            width: double.infinity,
+            height: 46,
+            child: FilledButton.icon(
+              onPressed: onAdd,
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: const Text(
+                '첫 자산 등록하기',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.2,
+                ),
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: primaryColor,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(13),
+                ),
+              ),
+            ),
+          ),
+          if (onTrySample != null) ...[
+            const SizedBox(height: 9),
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: onTrySample,
+                borderRadius: BorderRadius.circular(13),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 14, vertical: 11.5),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? const Color(0xFF182F29)
+                        : const Color(0xFFF3F8F6),
+                    borderRadius: BorderRadius.circular(13),
+                    border: Border.all(
+                      color: emeraldAccent.withValues(alpha: 0.34),
+                      width: 0.9,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 15.5,
+                        color: emeraldAccent,
+                      ),
+                      const SizedBox(width: 7),
+                      Text(
+                        '인기 배당 포트폴리오 10초 미리보기',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.2,
+                          color: emeraldAccent,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? const Color(0xFF242424)
+                    : const Color(0xFFF7F5F0),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: borderColor, width: 0.7),
+              ),
+              child: Text(
+                '체험 데이터는 기기에 저장되지 않으며 언제든 바로 종료할 수 있어요',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w500,
+                  color: mutedText,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

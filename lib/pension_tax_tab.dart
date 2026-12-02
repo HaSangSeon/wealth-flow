@@ -9,11 +9,13 @@ class PensionTaxTab extends StatefulWidget {
     super.key,
     required this.holdings,
     required this.storage,
+    this.isDemoMode = false,
     this.onDataRestored,
   });
 
   final List<Holding> holdings;
   final StorageService storage;
+  final bool isDemoMode;
   final VoidCallback? onDataRestored;
 
   @override
@@ -36,13 +38,16 @@ class _PensionTaxTabState extends State<PensionTaxTab> {
   @override
   void initState() {
     super.initState();
-    _loadSavedSettings();
+    if (!widget.isDemoMode) {
+      _loadSavedSettings();
+    }
   }
 
   @override
   void didUpdateWidget(covariant PensionTaxTab oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // 프로필 전환 또는 동일 프로필 백업 복원 시 최신 세팅을 즉시 다시 불러옴
+    if (widget.isDemoMode) return;
+    // 프로필 전환·체험 종료·백업 복원 시 최신 세팅을 즉시 다시 불러옴
     _loadSavedSettings();
   }
 
@@ -57,6 +62,7 @@ class _PensionTaxTabState extends State<PensionTaxTab> {
   }
 
   void _saveSettings() {
+    if (widget.isDemoMode) return;
     final settings = PensionTaxSettings(
       incomeUnder55: _incomeUnder55,
       annualContributionPension: _annualContributionPension,
@@ -133,17 +139,19 @@ class _PensionTaxTabState extends State<PensionTaxTab> {
                           child: const Icon(Icons.savings_outlined, color: Colors.white),
                         ),
                         const SizedBox(width: 12),
-                        const Expanded(
+                        Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
+                              const Text(
                                 '연금 & 절세 매니저',
                                 style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
                               ),
                               Text(
-                                '절세 계좌 분석 및 환급 시뮬레이터',
-                                style: TextStyle(color: Colors.grey, fontSize: 12),
+                                widget.storage.isAllProfilesMode
+                                    ? '전체 프로필 합산 · 절세 계좌 분석 및 환급 시뮬레이터'
+                                    : '절세 계좌 분석 및 환급 시뮬레이터',
+                                style: const TextStyle(color: Colors.grey, fontSize: 12),
                               ),
                             ],
                           ),

@@ -185,7 +185,11 @@ class DividendPortfolioList extends StatelessWidget {
                   
                   return _buildDividendRow(
                     context,
-                    symbol: div.symbol,
+                    symbol: div.ownerName != null && div.ownerName!.isNotEmpty
+                        ? (div.symbol.isNotEmpty
+                            ? '${div.symbol} · ${div.ownerName}'
+                            : div.ownerName!)
+                        : div.symbol,
                     name: div.name,
                     amount: displayAmountPerShare,
                     total: displayTotal,

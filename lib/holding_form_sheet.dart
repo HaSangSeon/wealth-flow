@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'models.dart';
+import 'sample_portfolio.dart';
 import 'yahoo_finance_service.dart';
 import 'formatters.dart';
 
@@ -25,6 +27,7 @@ class _HoldingFormSheetState extends State<HoldingFormSheet> {
   late final TextEditingController _quantityController;
   late final TextEditingController _priceController;
   late final FocusNode _searchFocusNode;
+  late final FocusNode _quantityFocusNode;
   AssetType? _type;
   AccountType? _account;
   String? _currency;
@@ -37,6 +40,8 @@ class _HoldingFormSheetState extends State<HoldingFormSheet> {
   String _lastSearchQuery = '';
   String? _selectedSymbol;
   int _priceRequestToken = 0;
+  PopularStockCategory _popularCategory = PopularStockCategory.korean;
+  bool _showPopularPanel = true;
 
   @override
   void initState() {
@@ -63,12 +68,14 @@ class _HoldingFormSheetState extends State<HoldingFormSheet> {
 
     _searchFocusNode = FocusNode();
     _searchFocusNode.addListener(_onSearchFocusChanged);
+    _quantityFocusNode = FocusNode();
   }
 
   @override
   void dispose() {
     _searchFocusNode.removeListener(_onSearchFocusChanged);
     _searchFocusNode.dispose();
+    _quantityFocusNode.dispose();
     _nameController.dispose();
     _quantityController.dispose();
     _priceController.dispose();
@@ -100,6 +107,7 @@ class _HoldingFormSheetState extends State<HoldingFormSheet> {
       _lastSearchQuery = query;
       setState(() {
         _selectedSymbol = null;
+        _showPopularPanel = true;
         _type = widget.initialHolding?.type ?? AssetType.koreanStock;
         _priceController.text = '0';
         _currency = null;
@@ -116,6 +124,7 @@ class _HoldingFormSheetState extends State<HoldingFormSheet> {
       _isLoadingPrice.value = false;
       setState(() {
         _selectedSymbol = null;
+        _showPopularPanel = true;
         _type = widget.initialHolding?.type ?? AssetType.koreanStock;
         _priceController.text = '0';
         _currency = null;
@@ -139,6 +148,7 @@ class _HoldingFormSheetState extends State<HoldingFormSheet> {
       _nameController.text = result.shortname;
       _lastSearchQuery = result.shortname;
       _selectedSymbol = result.symbol;
+      _showPopularPanel = false;
       _priceController.text = '0';
       _originalPrice = null;
       _currency = isKr ? 'KRW' : 'USD';
@@ -224,6 +234,17 @@ class _HoldingFormSheetState extends State<HoldingFormSheet> {
       if (mounted && requestToken == _priceRequestToken) {
         _isLoadingPrice.value = false;
       }
+    }
+  }
+
+  Future<void> _onSelectPopularPreset(PopularStockPreset preset) async {
+    HapticFeedback.selectionClick();
+    setState(() => _showPopularPanel = false);
+    await _onSelectSearchResult(preset.toSearchResult());
+    if (mounted &&
+        _selectedSymbol == preset.symbol &&
+        _quantityController.text.trim().isEmpty) {
+      _quantityFocusNode.requestFocus();
     }
   }
 
@@ -517,13 +538,275 @@ class _HoldingFormSheetState extends State<HoldingFormSheet> {
                             },
                           ),
 
-                          // 실시간 검색 결과 드롭다운 (인라인 카드)
+                          // 실시간 검색 결과 드롭다운 (인라인 카드) / 신규 추가 시 인기 종목 빠른 선택 패널
                           ValueListenableBuilder<
                               List<YahooFinanceSearchResult>>(
                             valueListenable: _searchResults,
                             builder: (context, results, _) {
                               if (results.isEmpty) {
-                                return const SizedBox.shrink();
+                                if (isEditMode) {
+                                  return const SizedBox.shrink();
+                                }
+                                final chipAccent = isDark
+                                    ? const Color(0xFF34D399)
+                                    : primaryColor;
+                                final isExpanded = _showPopularPanel ||
+                                    _selectedSymbol == null;
+                                final categoryPresets =
+                                    popularPresetsFor(_popularCategory);
+
+                                if (!isExpanded) {
+                                  return Padding(
+                                    padding: const EdgeInsets.only(top: 9),
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () {
+                                        HapticFeedback.selectionClick();
+                                        setState(
+                                            () => _showPopularPanel = true);
+                                      },
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.bolt_rounded,
+                                            size: 13.5,
+                                            color: chipAccent,
+                                          ),
+                                          const SizedBox(width: 3),
+                                          Text(
+                                            '인기 종목에서 다른 종목 선택하기',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: chipAccent,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 2),
+                                          Icon(
+                                            Icons.keyboard_arrow_down_rounded,
+                                            size: 15,
+                                            color: chipAccent,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                }
+
+                                return Padding(
+                                  padding: const EdgeInsets.only(top: 12),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Icon(
+                                            Icons.bolt_rounded,
+                                            size: 13.5,
+                                            color: chipAccent,
+                                          ),
+                                          const SizedBox(width: 3),
+                                          Text(
+                                            '인기 종목 빠른 선택',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: mutedText,
+                                              letterSpacing: -0.2,
+                                            ),
+                                          ),
+                                          const Spacer(),
+                                          if (_selectedSymbol != null)
+                                            GestureDetector(
+                                              onTap: () => setState(() =>
+                                                  _showPopularPanel = false),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    '접기',
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: mutedText,
+                                                    ),
+                                                  ),
+                                                  Icon(
+                                                    Icons
+                                                        .keyboard_arrow_up_rounded,
+                                                    size: 15,
+                                                    color: mutedText,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+                                      // ── 3개 카테고리 미니 세그먼트 탭 ──
+                                      Container(
+                                        padding: const EdgeInsets.all(3),
+                                        decoration: BoxDecoration(
+                                          color: inputFillColor,
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          border: Border.all(
+                                            color: borderColor,
+                                            width: 0.7,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          children: PopularStockCategory.values
+                                              .map((cat) {
+                                            final selected =
+                                                _popularCategory == cat;
+                                            return Expanded(
+                                              child: GestureDetector(
+                                                behavior:
+                                                    HitTestBehavior.opaque,
+                                                onTap: () {
+                                                  HapticFeedback
+                                                      .selectionClick();
+                                                  setState(() =>
+                                                      _popularCategory = cat);
+                                                },
+                                                child: AnimatedContainer(
+                                                  duration: const Duration(
+                                                      milliseconds: 160),
+                                                  padding: const EdgeInsets
+                                                      .symmetric(vertical: 6),
+                                                  decoration: BoxDecoration(
+                                                    color: selected
+                                                        ? (isDark
+                                                            ? const Color(
+                                                                0xFF1A3A32)
+                                                            : Colors.white)
+                                                        : Colors.transparent,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            7.5),
+                                                    boxShadow: selected
+                                                        ? [
+                                                            BoxShadow(
+                                                              color: Colors
+                                                                  .black
+                                                                  .withValues(
+                                                                      alpha: isDark
+                                                                          ? 0.25
+                                                                          : 0.06),
+                                                              blurRadius: 4,
+                                                              offset:
+                                                                  const Offset(
+                                                                      0, 1),
+                                                            ),
+                                                          ]
+                                                        : null,
+                                                  ),
+                                                  child: Center(
+                                                    child: Text(
+                                                      cat.label,
+                                                      style: TextStyle(
+                                                        fontSize: 11.5,
+                                                        fontWeight: selected
+                                                            ? FontWeight.w800
+                                                            : FontWeight.w600,
+                                                        color: selected
+                                                            ? chipAccent
+                                                            : mutedText,
+                                                        letterSpacing: -0.2,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            );
+                                          }).toList(),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 9),
+                                      // ── 한눈에 보이는 Wrap 칩 그리드 ──
+                                      Wrap(
+                                        spacing: 6.5,
+                                        runSpacing: 6.5,
+                                        children:
+                                            categoryPresets.map((preset) {
+                                          final isSelected =
+                                              _selectedSymbol == preset.symbol;
+                                          return Material(
+                                            color: Colors.transparent,
+                                            child: InkWell(
+                                              onTap: () =>
+                                                  _onSelectPopularPreset(
+                                                      preset),
+                                              borderRadius:
+                                                  BorderRadius.circular(20),
+                                              child: AnimatedContainer(
+                                                duration: const Duration(
+                                                    milliseconds: 160),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 11,
+                                                        vertical: 6.5),
+                                                decoration: BoxDecoration(
+                                                  color: isSelected
+                                                      ? chipAccent.withValues(
+                                                          alpha: isDark
+                                                              ? 0.22
+                                                              : 0.12)
+                                                      : inputFillColor,
+                                                  borderRadius:
+                                                      BorderRadius.circular(20),
+                                                  border: Border.all(
+                                                    color: isSelected
+                                                        ? chipAccent
+                                                        : borderColor,
+                                                    width: isSelected
+                                                        ? 1.15
+                                                        : 0.8,
+                                                  ),
+                                                ),
+                                                child: Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    if (isSelected) ...[
+                                                      Icon(
+                                                        Icons.check_rounded,
+                                                        size: 12.5,
+                                                        color: chipAccent,
+                                                      ),
+                                                      const SizedBox(width: 3.5),
+                                                    ],
+                                                    Text(
+                                                      preset.label,
+                                                      style: TextStyle(
+                                                        fontSize: 12,
+                                                        fontWeight: isSelected
+                                                            ? FontWeight.w800
+                                                            : FontWeight.w700,
+                                                        color: isSelected
+                                                            ? chipAccent
+                                                            : (isDark
+                                                                ? Colors
+                                                                    .grey[200]
+                                                                : const Color(
+                                                                    0xFF3A352E)),
+                                                        letterSpacing: -0.2,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                          );
+                                        }).toList(),
+                                      ),
+                                    ],
+                                  ),
+                                );
                               }
                               return Container(
                                 margin: const EdgeInsets.only(top: 8),
@@ -848,6 +1131,7 @@ class _HoldingFormSheetState extends State<HoldingFormSheet> {
                           ),
                           const SizedBox(height: 8),
                           TextFormField(
+                            focusNode: _quantityFocusNode,
                             controller: _quantityController,
                             keyboardType: const TextInputType.numberWithOptions(
                                 decimal: true),

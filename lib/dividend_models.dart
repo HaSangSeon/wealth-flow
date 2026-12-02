@@ -3,6 +3,7 @@ import 'models.dart';
 class UpcomingDividend {
   final String name;
   final String symbol;
+  final String? ownerName;
   final double amountPerShare;
   final double totalAmount;
   final String currency;
@@ -16,6 +17,7 @@ class UpcomingDividend {
   UpcomingDividend({
     required this.name,
     required this.symbol,
+    this.ownerName,
     required this.amountPerShare,
     required this.totalAmount,
     required this.currency,
@@ -63,6 +65,7 @@ class DividendCalculationResult {
 
   final double taxableGrossAnnualTotal;
   final double taxFreeGrossAnnualTotal;
+  final Map<String, double> perProfileTaxableTotals;
 
   DividendCalculationResult({
     required this.monthlyDividends,
@@ -72,6 +75,7 @@ class DividendCalculationResult {
     required this.stockSummaries,
     this.taxableGrossAnnualTotal = 0.0,
     this.taxFreeGrossAnnualTotal = 0.0,
+    this.perProfileTaxableTotals = const {},
   });
 }
 
@@ -79,12 +83,14 @@ DividendCalculationResult calculateDividendData({
   required List<Holding> holdings,
   required double lastExchangeRate,
   required bool applyTax,
+  bool isAllProfilesMode = false,
 }) {
   final Map<int, double> monthlyDividends = {for (var i = 1; i <= 12; i++) i: 0.0};
   double annualTotal = 0.0;
   double totalStockValuation = 0.0;
   double taxableGrossAnnualTotal = 0.0;
   double taxFreeGrossAnnualTotal = 0.0;
+  final Map<String, double> perProfileTaxableTotals = {};
   
   final List<UpcomingDividend> allDividends = [];
   final List<StockDividendSummary> stockSummaries = [];
@@ -198,13 +204,13 @@ DividendCalculationResult calculateDividendData({
     return false;
   }
 
-  // 실제 공시 배당기준일(Record Date) 보정 (배당락일 -> 말일 기준일)
+  // 실제 공시 배당기준일(Record Date) 보정 (배당락일 -> 기준일)
   DateTime calculateRecordDate(DateTime exDate, bool isKoreanStock) {
     if (isKoreanStock) {
-      if (exDate.day >= 24) {
+      if (exDate.day >= 23) {
         return DateTime(exDate.year, exDate.month + 1, 0);
       }
-      return exDate.add(const Duration(days: 1));
+      return addBusinessDays(exDate, 1);
     }
     return exDate;
   }
@@ -225,7 +231,11 @@ DividendCalculationResult calculateDividendData({
 
     if (isKoreanStock) {
       if (isEtf) {
-        // 국내 ETF: 분배락일 익월 제2영업일(익월 2~5일경) 지급 (KODEX, TIGER, ACE, SOL 등 공통)
+        // 국내 월중배당 ETF (15일경 기준일, 분배락일 22일 이하): 기준일 익익영업일(분배락일 + 3영업일, 당월 17~19일경) 지급
+        if (baseDate.day < 23) {
+          return addBusinessDays(baseDate, 3);
+        }
+        // 국내 월말배당 ETF: 분배락일 익월 제2영업일(익월 2~5일경) 지급 (KODEX, TIGER, ACE, SOL 등 공통)
         int payYear = baseDate.year;
         int payMonth = baseDate.month + 1;
         if (payMonth > 12) {
@@ -317,7 +327,7 @@ DividendCalculationResult calculateDividendData({
   }
 
   for (var h in holdings) {
-    if (h.type == AssetType.cash) continue;
+    if (h.type == AssetType.cash || h.quantity <= 0) continue;
     
     totalStockValuation += (h.quantity * h.price);
     if (h.dividends == null || h.dividends!.isEmpty) continue;
@@ -434,9 +444,17 @@ DividendCalculationResult calculateDividendData({
     final double grossAnnualForStock = h.quantity * cycleRawSum * exchangeRate;
     if (h.account == AccountType.general) {
       taxableGrossAnnualTotal += grossAnnualForStock;
+      final ownerKey = h.ownerProfileId ?? 'default';
+      perProfileTaxableTotals[ownerKey] =
+          (perProfileTaxableTotals[ownerKey] ?? 0.0) + grossAnnualForStock;
     } else {
       taxFreeGrossAnnualTotal += grossAnnualForStock;
     }
+
+    final String? effectiveOwnerName =
+        (isAllProfilesMode && h.ownerProfileName != null && h.ownerProfileName!.isNotEmpty)
+            ? h.ownerProfileName
+            : null;
 
     // ── 1. 야후 파이낸스 실 공시 배당 분류 ──
     final List<UpcomingDividend> pastStockDividends = [];
@@ -471,6 +489,7 @@ DividendCalculationResult calculateDividendData({
       final divObj = UpcomingDividend(
         name: h.name,
         symbol: h.symbol ?? '',
+        ownerName: effectiveOwnerName,
         amountPerShare: rawAmount,
         totalAmount: h.quantity * rawAmount,
         currency: h.effectiveCurrency,
@@ -493,6 +512,7 @@ DividendCalculationResult calculateDividendData({
     // ── 2. 미래 1년 치 (frequencyCount 횟수) 예상 배당 연속 투영 ──
     final List<UpcomingDividend> futureStockDividends = [];
     DateTime stepExDate(DateTime base, int stepOffset) {
+      if (stepOffset == 0) return base;
       if (frequencyCount == 52) {
         return base.add(Duration(days: 7 * stepOffset));
       }
@@ -512,7 +532,7 @@ DividendCalculationResult calculateDividendData({
     }
 
     final remainingCount = frequencyCount - futureStockDividends.length;
-    int stepOffset = 1;
+    int stepOffset = (latestDiv['synthetic'] == true) ? 0 : 1;
     // 오래된 배당 이력이더라도 과거 날짜가 '지급예정'으로 생성되지 않도록 오늘(today) 이후 첫 지급주기로 이동
     while (stepOffset < 520) {
       final candidateExDate = stepExDate(latestExDate, stepOffset);
@@ -565,6 +585,7 @@ DividendCalculationResult calculateDividendData({
       final upcomingDiv = UpcomingDividend(
         name: h.name,
         symbol: h.symbol ?? '',
+        ownerName: effectiveOwnerName,
         amountPerShare: projectedRawAmount,
         totalAmount: h.quantity * projectedRawAmount,
         currency: h.effectiveCurrency,
@@ -591,7 +612,9 @@ DividendCalculationResult calculateDividendData({
       stockSummaries.add(StockDividendSummary(
         name: h.name,
         symbol: h.symbol ?? '',
-        accountLabel: h.account.label,
+        accountLabel: effectiveOwnerName != null
+            ? '$effectiveOwnerName · ${h.account.label}'
+            : h.account.label,
         totalAnnualAmount: stockAnnualForeign,
         currency: h.effectiveCurrency,
         totalKrwAmount: stockAnnualKrw,
@@ -614,6 +637,7 @@ DividendCalculationResult calculateDividendData({
     stockSummaries: stockSummaries,
     taxableGrossAnnualTotal: taxableGrossAnnualTotal,
     taxFreeGrossAnnualTotal: taxFreeGrossAnnualTotal,
+    perProfileTaxableTotals: perProfileTaxableTotals,
   );
 }
 

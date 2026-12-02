@@ -57,6 +57,7 @@ class _DividendTabState extends State<DividendTab> {
         holdings: widget.holdings,
         lastExchangeRate: widget.storage.lastExchangeRate,
         applyTax: _applyTax,
+        isAllProfilesMode: widget.storage.isAllProfilesMode,
       );
       if ((updated.monthlyDividends[_selectedMonth] ?? 0.0) <= 0) {
         _selectedMonth = null;
@@ -153,6 +154,7 @@ class _DividendTabState extends State<DividendTab> {
       holdings: widget.holdings,
       lastExchangeRate: widget.storage.lastExchangeRate,
       applyTax: _applyTax,
+      isAllProfilesMode: widget.storage.isAllProfilesMode,
     );
 
     final double monthlyAverage = data.annualTotal / 12;
@@ -184,17 +186,19 @@ class _DividendTabState extends State<DividendTab> {
                     child: const Icon(Icons.calendar_month_outlined, color: Colors.white),
                   ),
                   const SizedBox(width: 12),
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
+                        const Text(
                           '배당 분석',
                           style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
                         ),
                         Text(
-                          '월별 현금 흐름 및 지급 일정',
-                          style: TextStyle(color: Colors.grey, fontSize: 12),
+                          widget.storage.isAllProfilesMode
+                              ? '전체 프로필 합산 · 월별 현금 흐름 및 지급 일정'
+                              : '월별 현금 흐름 및 지급 일정',
+                          style: const TextStyle(color: Colors.grey, fontSize: 12),
                         ),
                       ],
                     ),
@@ -240,6 +244,8 @@ class _DividendTabState extends State<DividendTab> {
                           DividendTaxSafetyCard(
                             taxableGrossAnnualTotal: data.taxableGrossAnnualTotal,
                             taxFreeGrossAnnualTotal: data.taxFreeGrossAnnualTotal,
+                            isAllProfilesMode: widget.storage.isAllProfilesMode,
+                            perProfileTaxableTotals: data.perProfileTaxableTotals,
                           ),
                           const SizedBox(height: 16),
                           DividendPortfolioList(

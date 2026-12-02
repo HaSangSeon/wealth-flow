@@ -26,6 +26,7 @@ import 'holding_form_sheet.dart';
 import 'quantity_adjustment_sheet.dart';
 import 'asset_history.dart';
 import 'profile_sheet.dart';
+import 'sample_portfolio.dart';
 import 'portfolio_allocation_card.dart';
 import 'portfolio_news_carousel.dart';
 
@@ -184,27 +185,47 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   static const _pages = [
     _OnboardingPage(
+      badge: '배당 캘린더',
       visual: _DividendMockVisual(),
       title: '잠든 사이에도\n돈이 들어오는 마법',
-      description: '보유한 주식의 배당금이 언제, 얼마나 들어오는지 파악하세요.\n증권사 앱에선 볼 수 없는\n직관적인 배당 캘린더가 완성됩니다.',
+      description:
+          '보유 주식의 배당금이 언제, 얼마나 들어오는지 한눈에 확인하세요.\n국내·해외 주식과 ETF의 12개월 배당 달력이 자동 완성됩니다.',
     ),
     _OnboardingPage(
+      badge: '복리 · 은퇴 시뮬레이션',
       visual: _CompoundMockVisual(),
       title: '복리의 마법으로\n미래 자산 미리보기',
-      description: '매월 추가 투자금과 배당 재투자의 힘!\n주가 상승률에 따른 복리 성장 곡선으로\n10년, 20년 뒤 내 자산의 성장을 시뮬레이션하세요.',
+      description:
+          '매월 적립금과 배당 재투자의 힘을 그래프로 확인하세요.\n은퇴 목표 금액까지 몇 년이 걸리는지 직관적으로 계산해 드립니다.',
     ),
     _OnboardingPage(
+      badge: '프라이빗 · 가족 자산관리',
       visual: _PrivacyMockVisual(),
-      title: '오직 나만을 위한\n프라이빗 자산관리',
-      description: '불안하고 복잡한 마이데이터 연동은 그만.\n핵심 자산만 1분 만에 가볍게 입력하세요.\n모든 데이터는 내 기기에만 안전하게 저장됩니다.',
+      title: '로그인·연동 없이\n1분 만에 시작하는 자산관리',
+      description:
+          '불안한 마이데이터 연동 없이 내 기기에만 안전하게 보관됩니다.\n가족·목적별 프로필을 나누고 전체 자산도 한 번에 합산해 보세요.',
     ),
   ];
 
-  void _finish() {
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _finish({bool startInDemoMode = false}) {
+    HapticFeedback.mediumImpact();
     widget.storage.isOnboardingComplete = true;
     Navigator.of(context).pushReplacement(
-      MaterialPageRoute(
-        builder: (_) => MainNavigationScreen(storage: widget.storage),
+      PageRouteBuilder(
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            MainNavigationScreen(
+          storage: widget.storage,
+          startInDemoMode: startInDemoMode,
+        ),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) =>
+            FadeTransition(opacity: animation, child: child),
+        transitionDuration: const Duration(milliseconds: 320),
       ),
     );
   }
@@ -213,73 +234,224 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final primaryColor = Theme.of(context).colorScheme.primary;
-    final dotColor = isDark ? const Color(0xFF3E3C3A) : const Color(0xFFD0C9BF);
-    final skipColor = isDark ? Colors.grey[400] : const Color(0xFF8C847A);
+    final emeraldAccent = isDark ? const Color(0xFF34D399) : primaryColor;
+    final dotColor = isDark ? const Color(0xFF3A3835) : const Color(0xFFD5CFC4);
+    final skipColor = isDark ? Colors.grey[400]! : const Color(0xFF7A7265);
+    final isLastPage = _page == _pages.length - 1;
 
     return Scaffold(
-      backgroundColor: isDark ? const Color(0xFF121212) : const Color(0xFFF6F4EF),
+      backgroundColor:
+          isDark ? const Color(0xFF121212) : const Color(0xFFF6F4EF),
       body: SafeArea(
         child: Column(
           children: [
+            // ── 상단 바 (브랜드 마크 + 우측 고정 건너뛰기) ──
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 12, 16, 4),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 26,
+                        height: 26,
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFF104D42), Color(0xFF1E7B69)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Icon(
+                          Icons.auto_graph_rounded,
+                          size: 15,
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'WealthFlow',
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.3,
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.9)
+                              : const Color(0xFF1E2925),
+                        ),
+                      ),
+                    ],
+                  ),
+                  AnimatedOpacity(
+                    duration: const Duration(milliseconds: 200),
+                    opacity: isLastPage ? 0.0 : 1.0,
+                    child: IgnorePointer(
+                      ignoring: isLastPage,
+                      child: TextButton(
+                        onPressed: () => _finish(),
+                        style: TextButton.styleFrom(
+                          foregroundColor: skipColor,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 6),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: const Text(
+                          '건너뛰기',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // ── 슬라이드 콘텐츠 ──
             Expanded(
               child: PageView(
                 controller: _controller,
-                onPageChanged: (i) => setState(() => _page = i),
+                onPageChanged: (i) {
+                  HapticFeedback.selectionClick();
+                  setState(() => _page = i);
+                },
                 children: _pages,
               ),
             ),
+
+            // ── 하단 인디케이터 + 고정 높이 CTA 영역 ──
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 40),
+              padding: const EdgeInsets.fromLTRB(24, 6, 24, 24),
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: List.generate(
                       _pages.length,
                       (i) => AnimatedContainer(
-                        duration: const Duration(milliseconds: 300),
+                        duration: const Duration(milliseconds: 260),
+                        curve: Curves.easeOutCubic,
                         margin: const EdgeInsets.symmetric(horizontal: 4),
-                        width: _page == i ? 24 : 8,
-                        height: 8,
+                        width: _page == i ? 24 : 7,
+                        height: 7,
                         decoration: BoxDecoration(
-                          color: _page == i ? primaryColor : dotColor,
+                          color: _page == i ? emeraldAccent : dotColor,
                           borderRadius: BorderRadius.circular(4),
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(height: 32),
+                  const SizedBox(height: 22),
                   SizedBox(
                     width: double.infinity,
                     height: 52,
                     child: FilledButton(
-                      onPressed: _page < _pages.length - 1
+                      onPressed: !isLastPage
                           ? () => _controller.nextPage(
                                 duration: const Duration(milliseconds: 300),
-                                curve: Curves.easeInOut,
+                                curve: Curves.easeOutCubic,
                               )
-                          : _finish,
+                          : () => _finish(),
                       style: FilledButton.styleFrom(
                         backgroundColor: primaryColor,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(15),
                         ),
                       ),
-                      child: Text(
-                        _page < _pages.length - 1 ? '다음' : '시작하기',
-                        style: const TextStyle(
-                            fontSize: 16, fontWeight: FontWeight.w700),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            !isLastPage ? '다음' : '내 자산으로 시작하기',
+                            style: const TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                          if (!isLastPage) ...[
+                            const SizedBox(width: 4),
+                            const Icon(Icons.arrow_forward_rounded, size: 18),
+                          ],
+                        ],
                       ),
                     ),
                   ),
-                  if (_page < _pages.length - 1)
-                    TextButton(
-                      onPressed: _finish,
-                      child: Text(
-                        '건너뛰기',
-                        style: TextStyle(color: skipColor),
-                      ),
+                  const SizedBox(height: 10),
+                  // 마지막 페이지: 샘플 포트폴리오 바로 체험 버튼 / 이전 페이지: 레이아웃 높이 일정 유지
+                  SizedBox(
+                    height: 46,
+                    width: double.infinity,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      child: isLastPage
+                          ? Material(
+                              key: const ValueKey('demo_cta'),
+                              color: Colors.transparent,
+                              child: InkWell(
+                                onTap: () => _finish(startInDemoMode: true),
+                                borderRadius: BorderRadius.circular(14),
+                                child: Container(
+                                  width: double.infinity,
+                                  height: 46,
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? const Color(0xFF182F29)
+                                        : const Color(0xFFEBF5F1),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color:
+                                          emeraldAccent.withValues(alpha: 0.36),
+                                      width: 0.9,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                        Icons.auto_awesome_rounded,
+                                        size: 16,
+                                        color: emeraldAccent,
+                                      ),
+                                      const SizedBox(width: 7),
+                                      Text(
+                                        '샘플 포트폴리오로 먼저 둘러보기',
+                                        style: TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: -0.2,
+                                          color: emeraldAccent,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            )
+                          : Center(
+                              key: const ValueKey('step_hint'),
+                              child: Text(
+                                '${_page + 1} / ${_pages.length}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: skipColor.withValues(alpha: 0.7),
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures()
+                                  ],
+                                ),
+                              ),
+                            ),
                     ),
+                  ),
                 ],
               ),
             ),
@@ -292,11 +464,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
 class _OnboardingPage extends StatelessWidget {
   const _OnboardingPage({
+    required this.badge,
     required this.visual,
     required this.title,
     required this.description,
   });
 
+  final String badge;
   final Widget visual;
   final String title;
   final String description;
@@ -304,145 +478,280 @@ class _OnboardingPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryColor = Theme.of(context).colorScheme.primary;
+    final emeraldAccent = isDark ? const Color(0xFF34D399) : primaryColor;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 40),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const SizedBox(height: 20),
-          SizedBox(
-            height: 200,
-            child: Center(child: visual),
-          ),
-          const SizedBox(height: 50),
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.w900,
-              color: isDark ? Colors.white : const Color(0xFF2C2A28),
-              height: 1.3,
-              letterSpacing: -0.5,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 8),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: math.max(0.0, constraints.maxHeight - 16),
             ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 20),
-          Text(
-            description,
-            style: TextStyle(
-              fontSize: 14.5,
-              fontWeight: FontWeight.w500,
-              color: isDark ? Colors.grey[400] : const Color(0xFF6E675E),
-              height: 1.6,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                SizedBox(
+                  height: 230,
+                  child: Center(child: visual),
+                ),
+                const SizedBox(height: 26),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 11, vertical: 4.5),
+                  decoration: BoxDecoration(
+                    color: emeraldAccent.withValues(alpha: isDark ? 0.16 : 0.1),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: emeraldAccent.withValues(alpha: 0.25),
+                      width: 0.8,
+                    ),
+                  ),
+                  child: Text(
+                    badge,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: emeraldAccent,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 24.5,
+                    fontWeight: FontWeight.w900,
+                    color: isDark ? Colors.white : const Color(0xFF1C1B19),
+                    height: 1.32,
+                    letterSpacing: -0.6,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  description,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                    color: isDark ? Colors.grey[400] : const Color(0xFF6E675E),
+                    height: 1.58,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ],
             ),
-            textAlign: TextAlign.center,
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
 
 class _DividendMockVisual extends StatelessWidget {
   const _DividendMockVisual();
-  
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryColor = Theme.of(context).colorScheme.primary;
-    
-    return Stack(
-      clipBehavior: Clip.none,
-      alignment: Alignment.center,
-      children: [
-        Container(
-          width: 220,
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF242424) : Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color: isDark ? Colors.black45 : Colors.black.withValues(alpha: 0.08),
-                blurRadius: 20,
-                offset: const Offset(0, 10),
-              ),
-            ],
-            border: Border.all(
-              color: isDark ? const Color(0xFF333333) : const Color(0xFFF0EBE1),
-              width: 1,
-            ),
+    final cardBg = isDark ? const Color(0xFF1F1F1F) : Colors.white;
+    final borderColor =
+        isDark ? const Color(0xFF303030) : const Color(0xFFE7E2D8);
+    final mutedText = isDark ? Colors.grey[400]! : const Color(0xFF7A7265);
+    const barHeights = [22.0, 18.0, 44.0, 26.0, 20.0, 48.0];
+    const barMonths = ['1월', '2월', '3월', '4월', '5월', '6월'];
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.09),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
           ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(22),
+        child: SizedBox(
+          width: 276,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // 상단 딥 에메랄드 배당 요약 헤더
               Container(
-                padding: const EdgeInsets.all(12),
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 13),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [Color(0xFF104D42), Color(0xFF1A7261)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '월 평균 예상 배당금',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFFC8E5DE),
+                          ),
+                        ),
+                        SizedBox(height: 3),
+                        Text(
+                          '₩482,000',
+                          style: TextStyle(
+                            fontSize: 21,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white,
+                            letterSpacing: -0.5,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3.5),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.trending_up_rounded,
+                              size: 12, color: Color(0xFF86EFAC)),
+                          SizedBox(width: 3),
+                          Text(
+                            '연 4.2%',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // 하단 6개월 미니 배당 막대 차트 + 종목 태그
+              Container(
+                width: double.infinity,
                 decoration: BoxDecoration(
-                  color: primaryColor.withValues(alpha: 0.15),
-                  shape: BoxShape.circle,
+                  color: cardBg,
+                  border: Border(
+                    left: BorderSide(color: borderColor, width: 0.9),
+                    right: BorderSide(color: borderColor, width: 0.9),
+                    bottom: BorderSide(color: borderColor, width: 0.9),
+                  ),
+                  borderRadius: const BorderRadius.vertical(
+                    bottom: Radius.circular(22),
+                  ),
                 ),
-                child: Icon(Icons.payments_rounded, color: primaryColor, size: 36),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                '월 30만원 달성!',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
-                  color: isDark ? Colors.white : const Color(0xFF2C2A28),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '이번 달 관리비 커버 완료',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: isDark ? Colors.grey[400] : const Color(0xFF8C847A),
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 13),
+                child: Column(
+                  children: [
+                    SizedBox(
+                      height: 68,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: List.generate(barHeights.length, (i) {
+                          final isPeak = i == 2 || i == 5;
+                          return Column(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              Container(
+                                width: 24,
+                                height: barHeights[i],
+                                decoration: BoxDecoration(
+                                  gradient: isPeak
+                                      ? const LinearGradient(
+                                          colors: [
+                                            Color(0xFF176B5B),
+                                            Color(0xFF28A389),
+                                          ],
+                                          begin: Alignment.bottomCenter,
+                                          end: Alignment.topCenter,
+                                        )
+                                      : null,
+                                  color: isPeak
+                                      ? null
+                                      : (isDark
+                                          ? const Color(0xFF2E3F3B)
+                                          : const Color(0xFFD5EBE5)),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                              ),
+                              const SizedBox(height: 5),
+                              Text(
+                                barMonths[i],
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: isPeak
+                                      ? FontWeight.w800
+                                      : FontWeight.w500,
+                                  color: isPeak
+                                      ? (isDark
+                                          ? const Color(0xFF34D399)
+                                          : const Color(0xFF176B5B))
+                                      : mutedText,
+                                ),
+                              ),
+                            ],
+                          );
+                        }),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        _buildMiniTag('SCHD', isDark),
+                        const SizedBox(width: 6),
+                        _buildMiniTag('리얼티인컴', isDark),
+                        const SizedBox(width: 6),
+                        _buildMiniTag('삼성전자', isDark),
+                      ],
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
         ),
-        Positioned(
-          top: -15,
-          right: -20,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFFFDE68A), Color(0xFFF59E0B)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFFF59E0B).withValues(alpha: 0.4),
-                  blurRadius: 8,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.trending_up_rounded, size: 14, color: Color(0xFF78350F)),
-                SizedBox(width: 4),
-                Text(
-                  '배당 인상 📈',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w900,
-                    color: Color(0xFF78350F),
-                  ),
-                ),
-              ],
-            ),
-          ),
+      ),
+    );
+  }
+
+  Widget _buildMiniTag(String text, bool isDark) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF292929) : const Color(0xFFF5F2EC),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          color: isDark ? Colors.grey[300] : const Color(0xFF5D564D),
         ),
-      ],
+      ),
     );
   }
 }
@@ -454,23 +763,24 @@ class _CompoundMockVisual extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final primaryColor = Theme.of(context).colorScheme.primary;
+    final emeraldAccent = isDark ? const Color(0xFF34D399) : primaryColor;
 
     return Container(
-      width: 230,
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+      width: 276,
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 15),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF242424) : Colors.white,
-        borderRadius: BorderRadius.circular(20),
+        color: isDark ? const Color(0xFF1F1F1F) : Colors.white,
+        borderRadius: BorderRadius.circular(22),
         boxShadow: [
           BoxShadow(
-            color: isDark ? Colors.black45 : Colors.black.withValues(alpha: 0.08),
-            blurRadius: 20,
+            color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.08),
+            blurRadius: 24,
             offset: const Offset(0, 10),
           ),
         ],
         border: Border.all(
-          color: isDark ? const Color(0xFF333333) : const Color(0xFFF0EBE1),
-          width: 1,
+          color: isDark ? const Color(0xFF303030) : const Color(0xFFE7E2D8),
+          width: 0.9,
         ),
       ),
       child: Column(
@@ -481,30 +791,32 @@ class _CompoundMockVisual extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                '10년 후 예상 자산',
+                '15년 후 예상 자산',
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: isDark ? Colors.grey[300] : const Color(0xFF5C5750),
+                  color: isDark ? Colors.grey[400] : const Color(0xFF6B645A),
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
                 decoration: BoxDecoration(
-                  color: primaryColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
+                  color: emeraldAccent.withValues(alpha: isDark ? 0.16 : 0.1),
+                  borderRadius: BorderRadius.circular(20),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.auto_graph_rounded, size: 12, color: primaryColor),
+                    Icon(Icons.auto_graph_rounded,
+                        size: 12, color: emeraldAccent),
                     const SizedBox(width: 3),
                     Text(
-                      '복리 성장',
+                      '연 8.5% 복리',
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 10.5,
                         fontWeight: FontWeight.w800,
-                        color: primaryColor,
+                        color: emeraldAccent,
                       ),
                     ),
                   ],
@@ -512,48 +824,70 @@ class _CompoundMockVisual extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 5),
           Text(
-            '₩ 5억 4,800만',
+            '₩5억 4,800만',
             style: TextStyle(
-              fontSize: 20,
+              fontSize: 23,
               fontWeight: FontWeight.w900,
-              color: isDark ? Colors.white : const Color(0xFF2C2A28),
-              letterSpacing: -0.5,
+              color: isDark ? Colors.white : const Color(0xFF1C1B19),
+              letterSpacing: -0.6,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           SizedBox(
-            height: 48,
+            height: 62,
             width: double.infinity,
             child: CustomPaint(
               painter: _MiniCompoundChartPainter(
-                color: primaryColor,
+                color: emeraldAccent,
                 isDark: isDark,
               ),
             ),
           ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Container(
-                width: 6,
-                height: 6,
-                decoration: BoxDecoration(
-                  color: primaryColor,
-                  shape: BoxShape.circle,
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF282828) : const Color(0xFFF6F4EF),
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 6.5,
+                      height: 6.5,
+                      decoration: BoxDecoration(
+                        color: emeraldAccent,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '월 적립 + 배당 전액 재투자',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color:
+                            isDark ? Colors.grey[300] : const Color(0xFF5D564D),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                '월 투자금 + 배당금 전액 재투자',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: isDark ? Colors.grey[400] : const Color(0xFF8C847A),
+                Text(
+                  '목표 100%',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: emeraldAccent,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
@@ -571,7 +905,7 @@ class _MiniCompoundChartPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final linePaint = Paint()
       ..color = color
-      ..strokeWidth = 2.5
+      ..strokeWidth = 2.8
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
 
@@ -592,7 +926,7 @@ class _MiniCompoundChartPainter extends CustomPainter {
       size.width * 0.35,
       size.height * 0.82,
       size.width * 0.65,
-      size.height * 0.45,
+      size.height * 0.44,
       size.width,
       size.height * 0.08,
     );
@@ -606,19 +940,13 @@ class _MiniCompoundChartPainter extends CustomPainter {
     canvas.drawPath(path, linePaint);
 
     final dotCenter = Offset(size.width, size.height * 0.08);
-    final dotGlow = Paint()
-      ..color = color.withValues(alpha: 0.35)
-      ..style = PaintingStyle.fill;
-    final dotPaint = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill;
-    final whiteDotPaint = Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.fill;
-
-    canvas.drawCircle(dotCenter, 6, dotGlow);
-    canvas.drawCircle(dotCenter, 4, dotPaint);
-    canvas.drawCircle(dotCenter, 2, whiteDotPaint);
+    canvas.drawCircle(
+      dotCenter,
+      7,
+      Paint()..color = color.withValues(alpha: 0.28),
+    );
+    canvas.drawCircle(dotCenter, 4.2, Paint()..color = color);
+    canvas.drawCircle(dotCenter, 2, Paint()..color = Colors.white);
   }
 
   @override
@@ -627,71 +955,127 @@ class _MiniCompoundChartPainter extends CustomPainter {
 
 class _PrivacyMockVisual extends StatelessWidget {
   const _PrivacyMockVisual();
-  
+
   @override
   Widget build(BuildContext context) {
-    final primaryColor = Theme.of(context).colorScheme.primary;
-    
-    return Stack(
-      alignment: Alignment.center,
-      children: [
-        Container(
-          width: 140,
-          height: 140,
-          decoration: BoxDecoration(
-            color: primaryColor.withValues(alpha: 0.05),
-            shape: BoxShape.circle,
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = isDark ? const Color(0xFF1F1F1F) : Colors.white;
+    final borderColor =
+        isDark ? const Color(0xFF303030) : const Color(0xFFE7E2D8);
+    final emeraldAccent =
+        isDark ? const Color(0xFF34D399) : const Color(0xFF176B5B);
+
+    const highlights = [
+      (icon: Icons.lock_outline_rounded, text: '마이데이터·회원가입 없이 100% 기기 저장'),
+      (icon: Icons.groups_rounded, text: '가족·목적별 다중 프로필 및 전체 합산'),
+      (icon: Icons.savings_outlined, text: 'ISA·연금저축·IRP 절세 환급 분석'),
+    ];
+
+    return Container(
+      width: 276,
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: borderColor, width: 0.9),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.08),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
           ),
-        ),
-        Container(
-          width: 100,
-          height: 100,
-          decoration: BoxDecoration(
-            color: primaryColor.withValues(alpha: 0.1),
-            shape: BoxShape.circle,
-          ),
-        ),
-        Container(
-          width: 70,
-          height: 70,
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [primaryColor.withValues(alpha: 0.8), primaryColor],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            shape: BoxShape.circle,
-            boxShadow: [
-              BoxShadow(
-                color: primaryColor.withValues(alpha: 0.4),
-                blurRadius: 15,
-                offset: const Offset(0, 4),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF104D42), Color(0xFF1E7B69)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(14),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF176B5B).withValues(alpha: 0.28),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: const Icon(
+                  Icons.verified_user_rounded,
+                  color: Colors.white,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '프라이빗 자산 보안',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
+                        color: isDark ? Colors.white : const Color(0xFF1C1B19),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '서버 전송 0% · 평생 완전 무료',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: emeraldAccent,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
-          child: const Icon(
-            Icons.shield_rounded,
-            color: Colors.white,
-            size: 36,
-          ),
-        ),
-        Positioned(
-          bottom: 30,
-          right: 30,
-          child: Container(
-            padding: const EdgeInsets.all(4),
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.check_circle_rounded,
-              color: Color(0xFF10B981),
-              size: 16,
-            ),
-          ),
-        ),
-      ],
+          const SizedBox(height: 13),
+          ...highlights.map((item) {
+            return Container(
+              margin: const EdgeInsets.only(bottom: 7),
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+              decoration: BoxDecoration(
+                color:
+                    isDark ? const Color(0xFF282828) : const Color(0xFFF7F5F0),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Row(
+                children: [
+                  Icon(item.icon, size: 15, color: emeraldAccent),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      item.text,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color:
+                            isDark ? Colors.grey[200] : const Color(0xFF3A352E),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
     );
   }
 }
@@ -699,9 +1083,14 @@ class _PrivacyMockVisual extends StatelessWidget {
 // ─── 메인 탭 네비게이션 ───────────────────────────────────
 
 class MainNavigationScreen extends StatefulWidget {
-  const MainNavigationScreen({super.key, required this.storage});
+  const MainNavigationScreen({
+    super.key,
+    required this.storage,
+    this.startInDemoMode = false,
+  });
 
   final StorageService storage;
+  final bool startInDemoMode;
 
   @override
   State<MainNavigationScreen> createState() => _MainNavigationScreenState();
@@ -715,6 +1104,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
   bool _isSyncing = false;
   bool _pendingResync = false;
   bool _isAppResumed = true;
+  bool _isDemoMode = false;
   Timer? _periodicSyncTimer;
 
   @override
@@ -722,10 +1112,27 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     themeNotifier.addListener(_updateWidget);
-    _holdings = widget.storage.loadHoldings();
-    _settings = widget.storage.loadSettings();
-    _assetHistory = widget.storage.loadAssetHistory();
-    _updateWidget();
+    final savedHoldings = widget.storage.loadHoldings();
+    if (widget.startInDemoMode && savedHoldings.isEmpty) {
+      final activeProfile = widget.storage.profiles.firstWhere(
+        (p) => p.id == widget.storage.activeProfileId,
+        orElse: () => widget.storage.profiles.first,
+      );
+      final bundle = SamplePortfolioGenerator.create(
+        exchangeRate: widget.storage.lastExchangeRate,
+        ownerProfileId: activeProfile.id,
+        ownerProfileName: activeProfile.name,
+      );
+      _isDemoMode = true;
+      _holdings = bundle.holdings;
+      _assetHistory = bundle.history;
+      _settings = bundle.settings;
+    } else {
+      _holdings = savedHoldings;
+      _settings = widget.storage.loadSettings();
+      _assetHistory = widget.storage.loadAssetHistory();
+      _updateWidget();
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkAndSyncPrices();
     });
@@ -760,12 +1167,54 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
 
   void _loadDataForProfile() {
     setState(() {
+      _isDemoMode = false;
       _holdings = widget.storage.loadHoldings();
       _settings = widget.storage.loadSettings();
       _assetHistory = widget.storage.loadAssetHistory();
     });
     _updateWidget();
     _checkAndSyncPrices();
+  }
+
+  void _enterDemoMode() {
+    HapticFeedback.mediumImpact();
+    final activeProfile = widget.storage.profiles.firstWhere(
+      (p) => p.id == widget.storage.activeProfileId,
+      orElse: () => widget.storage.profiles.first,
+    );
+    final bundle = SamplePortfolioGenerator.create(
+      exchangeRate: widget.storage.lastExchangeRate,
+      ownerProfileId: activeProfile.id,
+      ownerProfileName: activeProfile.name,
+    );
+    setState(() {
+      _isDemoMode = true;
+      _holdings = bundle.holdings;
+      _assetHistory = bundle.history;
+      _settings = bundle.settings;
+    });
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('샘플 포트폴리오 체험을 시작했습니다. 배당·시뮬레이션·절세 탭도 둘러보세요!'),
+          backgroundColor: Color(0xFF176B5B),
+          behavior: SnackBarBehavior.floating,
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  void _exitDemoMode({bool openAddSheet = false}) {
+    HapticFeedback.lightImpact();
+    _loadDataForProfile();
+    if (openAddSheet && mounted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _openAddHoldingSheet();
+        }
+      });
+    }
   }
 
   void _switchProfile(String profileId) {
@@ -776,9 +1225,9 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
   void _openProfileSelectionSheet() {
     showModalBottomSheet(
       context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      showDragHandle: false,
       builder: (context) {
         return ProfileSelectionSheet(
           storage: widget.storage,
@@ -791,7 +1240,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
             _openAddProfileDialog();
           },
           onProfileEdited: () {
-            setState(() {});
+            _loadDataForProfile();
           },
         );
       },
@@ -809,6 +1258,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
   }
 
   Future<void> _checkAndSyncPrices() async {
+    if (_isDemoMode) return;
     final lastSyncedAt = widget.storage.lastSyncedAt;
     if (lastSyncedAt == null || DateTime.now().difference(lastSyncedAt).inMinutes >= 5) {
       if (refreshIndicatorKey.currentState != null) {
@@ -820,6 +1270,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
   }
 
   Future<void> _syncPrices() async {
+    if (_isDemoMode) return;
     if (_isSyncing) {
       _pendingResync = true;
       return;
@@ -1012,6 +1463,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
   }
 
   void _saveAll() {
+    if (_isDemoMode) return;
     widget.storage.saveHoldings(_holdings);
     widget.storage.saveSettings(_settings);
     _updateWidget();
@@ -1082,101 +1534,114 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
     final gain = projectedValue - _currentValue;
 
     return Scaffold(
-      body: Stack(
+      body: Column(
         children: [
-          IndexedStack(
-            index: _currentIndex,
-            children: [
-              AssetManagementTab(
-                storage: widget.storage,
-                holdings: _holdings,
-                assetHistory: _assetHistory,
-                currentValue: _currentValue,
-                lastSyncedAt: widget.storage.lastSyncedAt,
-                lastExchangeRate: widget.storage.lastExchangeRate,
-                isSyncing: _isSyncing,
-                showForeignInKrw: widget.storage.displayUsd,
-                onToggleForeignInKrw: (val) => setState(() {
-                  widget.storage.displayUsd = val;
-                }),
-                onAdd: _openAddHoldingSheet,
-                onEdit: _openEditHoldingSheet,
-                onAdjustQuantity: _openQuantityAdjustment,
-                onDelete: _confirmDelete,
-                onRefresh: _syncPrices,
-                onPremiumChanged: () => setState(() {}),
-                onProfileTap: _openProfileSelectionSheet,
-                onDataRestored: _loadDataForProfile,
-              ),
-              DividendTab(
-                storage: widget.storage,
-                holdings: _holdings,
-                onPremiumChanged: () => setState(() {}),
-                onDataRestored: _loadDataForProfile,
-                isActive: _currentIndex == 1,
-              ),
-              SimulationTab(
-                storage: widget.storage,
-                holdings: _holdings,
-                currentValue: _currentValue,
-                projectedValue: projectedValue,
-                years: _settings.years,
-                gain: gain,
-                annualReturn: _settings.annualReturn,
-                dividendYield: effectiveDividendYield,
-                monthlyContribution: _settings.monthlyContribution,
-                contributionGrowth: _settings.contributionGrowth,
-                projectionPoints: projectionPoints,
-                targetAmount: _settings.targetAmount,
-                targetYears: _settings.targetYears,
-                onAnnualReturnChanged: (v) => setState(() {
-                  _settings.annualReturn = v;
-                  _saveAll();
-                }),
-                onDividendYieldChanged: (v) => setState(() {
-                  _settings.dividendYield = v;
-                  _saveAll();
-                }),
-                onMonthlyContributionChanged: (v) => setState(() {
-                  _settings.monthlyContribution = v;
-                  _saveAll();
-                }),
-                onContributionGrowthChanged: (v) => setState(() {
-                  _settings.contributionGrowth = v;
-                  _saveAll();
-                }),
-                onYearsChanged: (v) => setState(() {
-                  _settings.years = v;
-                  _saveAll();
-                }),
-                onTargetAmountChanged: (v) => setState(() {
-                  _settings.targetAmount = v;
-                  _saveAll();
-                }),
-                onTargetYearsChanged: (v) => setState(() {
-                  _settings.targetYears = v;
-                  _saveAll();
-                }),
-                onDataRestored: _loadDataForProfile,
-              ),
-              PensionTaxTab(
-                holdings: _holdings,
-                storage: widget.storage,
-                onDataRestored: _loadDataForProfile,
-              ),
-            ],
-          ),
-          if (_isSyncing)
-            Positioned(
-              top: MediaQuery.of(context).padding.top,
-              left: 0,
-              right: 0,
-              child: const LinearProgressIndicator(
-                minHeight: 3,
-                color: Color(0xFF176B5B),
-                backgroundColor: Colors.transparent,
+          if (_isDemoMode) _buildDemoModeBanner(isDark),
+          Expanded(
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: _isDemoMode,
+              child: Stack(
+                children: [
+                  IndexedStack(
+                    index: _currentIndex,
+                    children: [
+                      AssetManagementTab(
+                        storage: widget.storage,
+                        holdings: _holdings,
+                        assetHistory: _assetHistory,
+                        currentValue: _currentValue,
+                        lastSyncedAt: widget.storage.lastSyncedAt,
+                        lastExchangeRate: widget.storage.lastExchangeRate,
+                        isSyncing: _isSyncing,
+                        showForeignInKrw: widget.storage.displayUsd,
+                        onToggleForeignInKrw: (val) => setState(() {
+                          widget.storage.displayUsd = val;
+                        }),
+                        onAdd: _openAddHoldingSheet,
+                        onEdit: _openEditHoldingSheet,
+                        onAdjustQuantity: _openQuantityAdjustment,
+                        onDelete: _confirmDelete,
+                        onRefresh: _syncPrices,
+                        onPremiumChanged: () => setState(() {}),
+                        onProfileTap: _openProfileSelectionSheet,
+                        onTrySample: _enterDemoMode,
+                        onDataRestored: _loadDataForProfile,
+                      ),
+                      DividendTab(
+                        storage: widget.storage,
+                        holdings: _holdings,
+                        onPremiumChanged: () => setState(() {}),
+                        onDataRestored: _loadDataForProfile,
+                        isActive: _currentIndex == 1,
+                      ),
+                      SimulationTab(
+                        storage: widget.storage,
+                        holdings: _holdings,
+                        currentValue: _currentValue,
+                        projectedValue: projectedValue,
+                        years: _settings.years,
+                        gain: gain,
+                        annualReturn: _settings.annualReturn,
+                        dividendYield: effectiveDividendYield,
+                        monthlyContribution: _settings.monthlyContribution,
+                        contributionGrowth: _settings.contributionGrowth,
+                        projectionPoints: projectionPoints,
+                        targetAmount: _settings.targetAmount,
+                        targetYears: _settings.targetYears,
+                        onAnnualReturnChanged: (v) => setState(() {
+                          _settings.annualReturn = v;
+                          _saveAll();
+                        }),
+                        onDividendYieldChanged: (v) => setState(() {
+                          _settings.dividendYield = v;
+                          _saveAll();
+                        }),
+                        onMonthlyContributionChanged: (v) => setState(() {
+                          _settings.monthlyContribution = v;
+                          _saveAll();
+                        }),
+                        onContributionGrowthChanged: (v) => setState(() {
+                          _settings.contributionGrowth = v;
+                          _saveAll();
+                        }),
+                        onYearsChanged: (v) => setState(() {
+                          _settings.years = v;
+                          _saveAll();
+                        }),
+                        onTargetAmountChanged: (v) => setState(() {
+                          _settings.targetAmount = v;
+                          _saveAll();
+                        }),
+                        onTargetYearsChanged: (v) => setState(() {
+                          _settings.targetYears = v;
+                          _saveAll();
+                        }),
+                        onDataRestored: _loadDataForProfile,
+                      ),
+                      PensionTaxTab(
+                        holdings: _holdings,
+                        storage: widget.storage,
+                        isDemoMode: _isDemoMode,
+                        onDataRestored: _loadDataForProfile,
+                      ),
+                    ],
+                  ),
+                  if (_isSyncing)
+                    Positioned(
+                      top: _isDemoMode ? 0 : MediaQuery.of(context).padding.top,
+                      left: 0,
+                      right: 0,
+                      child: const LinearProgressIndicator(
+                        minHeight: 3,
+                        color: Color(0xFF176B5B),
+                        backgroundColor: Colors.transparent,
+                      ),
+                    ),
+                ],
               ),
             ),
+          ),
         ],
       ),
       bottomNavigationBar: Container(
@@ -1242,6 +1707,95 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
                     ),
                   ],
                 ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDemoModeBanner(bool isDark) {
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: isDark
+              ? const [Color(0xFF0E3930), Color(0xFF165447)]
+              : const [Color(0xFF104D42), Color(0xFF196E5E)],
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.12),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(
+                  Icons.auto_awesome_rounded,
+                  size: 13.5,
+                  color: Color(0xFF86EFAC),
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  '샘플 포트폴리오 체험 중',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Material(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(20),
+                child: InkWell(
+                  onTap: () => _exitDemoMode(openAddSheet: true),
+                  borderRadius: BorderRadius.circular(20),
+                  child: const Padding(
+                    padding:
+                        EdgeInsets.symmetric(horizontal: 11, vertical: 5.5),
+                    child: Text(
+                      '내 자산 입력',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF104D42),
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              IconButton(
+                onPressed: () => _exitDemoMode(),
+                icon: const Icon(Icons.close_rounded, size: 18),
+                color: Colors.white.withValues(alpha: 0.85),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                tooltip: '체험 종료',
               ),
             ],
           ),
@@ -1369,7 +1923,27 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
     }
   }
 
+  Future<Profile?> _pickTargetProfileForAdd() async {
+    final profiles = widget.storage.profiles;
+    if (!widget.storage.isAllProfilesMode || profiles.length <= 1) {
+      return profiles.firstWhere(
+        (p) => p.id == widget.storage.activeProfileId,
+        orElse: () => profiles.first,
+      );
+    }
+
+    return showModalBottomSheet<Profile>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      showDragHandle: false,
+      builder: (_) => TargetProfilePickerSheet(storage: widget.storage),
+    );
+  }
+
   Future<void> _openAddHoldingSheet() async {
+    final targetProfile = await _pickTargetProfileForAdd();
+    if (targetProfile == null || !mounted) return;
 
     final holding = await showModalBottomSheet<Holding>(
       context: context,
@@ -1382,6 +1956,15 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
     );
 
     if (holding != null && mounted) {
+      if (_isDemoMode) {
+        _isDemoMode = false;
+        _holdings = widget.storage.loadHoldings();
+        _settings = widget.storage.loadSettings();
+        _assetHistory = widget.storage.loadAssetHistory();
+      }
+      holding.ownerProfileId = targetProfile.id;
+      holding.ownerProfileName = targetProfile.name;
+
       if (holding.currency == 'USD' &&
           holding.originalPrice != null &&
           holding.originalPrice! > 0 &&
@@ -1389,12 +1972,17 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
         widget.storage.lastExchangeRate = holding.price / holding.originalPrice!;
       }
 
+      final fallbackOwnerId = widget.storage.profiles.first.id;
       final existingIndex = _holdings.indexWhere((h) =>
+          (h.ownerProfileId ?? fallbackOwnerId) == targetProfile.id &&
           h.account == holding.account &&
           ((holding.symbol?.isNotEmpty == true && h.symbol == holding.symbol) ||
           ((holding.symbol?.isEmpty ?? true) && h.name == holding.name && h.type == holding.type)));
 
       String message;
+      final prefix = widget.storage.isAllProfilesMode
+          ? "[${targetProfile.name}] "
+          : "";
       if (existingIndex != -1) {
         final existing = _holdings[existingIndex];
         final totalQuantity = existing.quantity + holding.quantity;
@@ -1418,13 +2006,15 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
           originalPrice: latestOriginalPrice,
           currency: holding.currency ?? existing.currency,
           dividends: effectiveDividends,
+          ownerProfileId: targetProfile.id,
+          ownerProfileName: targetProfile.name,
         );
 
         setState(() => _holdings = List.from(_holdings)..[existingIndex] = updated);
-        message = "'${holding.name}' 자산이 기존 수량에 합산되었습니다.";
+        message = "$prefix'${holding.name}' 자산이 기존 수량에 합산되었습니다.";
       } else {
         setState(() => _holdings = List.from(_holdings)..add(holding));
-        message = "'${holding.name}' 자산이 추가되었습니다.";
+        message = "$prefix'${holding.name}' 자산이 추가되었습니다.";
       }
 
       _saveAll();
@@ -1478,6 +2068,12 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
     );
 
     if (holding != null && mounted) {
+      final fallbackOwnerId = widget.storage.profiles.first.id;
+      final ownerId = originalHolding.ownerProfileId ?? fallbackOwnerId;
+      final ownerName = originalHolding.ownerProfileName;
+      holding.ownerProfileId = ownerId;
+      holding.ownerProfileName = ownerName;
+
       if (holding.currency == 'USD' &&
           holding.originalPrice != null &&
           holding.originalPrice! > 0 &&
@@ -1487,6 +2083,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
 
       final duplicateIndex = _holdings.indexWhere((h) =>
           !identical(h, originalHolding) &&
+          (h.ownerProfileId ?? fallbackOwnerId) == ownerId &&
           h.account == holding.account &&
           ((holding.symbol?.isNotEmpty == true && h.symbol == holding.symbol) ||
               ((holding.symbol?.isEmpty ?? true) &&
@@ -1514,6 +2111,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
           originalPrice: latestOriginalPrice,
           currency: holding.currency ?? existing.currency,
           dividends: effectiveDividends,
+          ownerProfileId: ownerId,
+          ownerProfileName: ownerName,
         );
 
         final nextList = List<Holding>.from(_holdings);
@@ -1543,10 +2142,12 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
             duration: const Duration(seconds: 2),
           ),
         );
-        // 바텀시트가 닫힌 직후 자연스러운 작업 완료 시점에 전면광고 노출 (3분 쿨다운 적용)
-        Future.delayed(const Duration(milliseconds: 300), () {
-          AdService.showInterstitialAd();
-        });
+        // 바텀시트가 닫힌 직후 자연스러운 작업 완료 시점에 전면광고 노출 (체험 모드 제외, 3분 쿨다운 적용)
+        if (!_isDemoMode) {
+          Future.delayed(const Duration(milliseconds: 300), () {
+            AdService.showInterstitialAd();
+          });
+        }
       }
     }
   }
@@ -1813,8 +2414,13 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> with Widget
                         child: FilledButton(
                           onPressed: () {
                             Navigator.pop(ctx);
-                            setState(() => _holdings =
-                                List.from(_holdings)..remove(holding));
+                            final next = List<Holding>.from(_holdings)
+                              ..remove(holding);
+                            if (_isDemoMode && next.isEmpty) {
+                              _exitDemoMode();
+                              return;
+                            }
+                            setState(() => _holdings = next);
                             _saveAll();
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(

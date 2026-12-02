@@ -394,11 +394,19 @@ class _DividendCalendarViewState extends State<DividendCalendarView> {
                     const SizedBox(height: 2),
                     Row(
                       children: [
-                        Text(
-                          div.symbol,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: isDark ? Colors.grey[400] : Colors.grey[600],
+                        Flexible(
+                          child: Text(
+                            div.ownerName != null && div.ownerName!.isNotEmpty
+                                ? (div.symbol.isNotEmpty
+                                    ? '${div.symbol} · ${div.ownerName}'
+                                    : div.ownerName!)
+                                : div.symbol,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: isDark ? Colors.grey[400] : Colors.grey[600],
+                            ),
                           ),
                         ),
                         const SizedBox(width: 6),

@@ -38,6 +38,8 @@ class Holding {
     this.originalPrice,
     this.currency,
     this.dividends,
+    this.ownerProfileId,
+    this.ownerProfileName,
   });
 
   String name;
@@ -49,6 +51,8 @@ class Holding {
   double? originalPrice; // 현지 통화 기준 원가
   String? currency; // 통화 코드 (USD, CAD, JPY 등)
   List<Map<String, dynamic>>? dividends; // 배당 이력 [{amount: 0.25, date: 1707489000}]
+  String? ownerProfileId; // 런타임 소유 프로필 ID (다중 프로필 합산 조회용)
+  String? ownerProfileName; // 런타임 소유 프로필 이름 (다중 프로필 합산 조회용)
 
   double get value => quantity * price;
 
@@ -422,6 +426,7 @@ class Profile {
 
 /// Hive 기반 로컬 저장소
 class StorageService {
+  static const String allProfilesId = '__all__';
   static const _holdingsKey = 'holdings';
   static const _settingsKey = 'simulation_settings';
   static const _pensionSettingsKey = 'pension_tax_settings';
@@ -456,30 +461,48 @@ class StorageService {
     }
     try {
       final list = jsonDecode(raw as String) as List<dynamic>;
-      return list.map((item) => Profile.fromJson(item as Map<String, dynamic>)).toList();
+      final parsed = list
+          .map((item) => Profile.fromJson(item as Map<String, dynamic>))
+          .where((p) => p.id != allProfilesId)
+          .toList();
+      return parsed.isNotEmpty ? parsed : [Profile(id: 'default', name: '내 프로필')];
     } catch (_) {
       return [Profile(id: 'default', name: '내 프로필')];
     }
   }
 
   void saveProfiles(List<Profile> profilesList) {
-    final jsonList = profilesList.map((p) => p.toJson()).toList();
+    final jsonList = profilesList
+        .where((p) => p.id != allProfilesId)
+        .map((p) => p.toJson())
+        .toList();
     _box.put(_profilesKey, jsonEncode(jsonList));
   }
 
   String get activeProfileId => _box.get(_activeProfileIdKey, defaultValue: 'default') as String;
   set activeProfileId(String value) => _box.put(_activeProfileIdKey, value);
 
-  String get _currentHoldingsKey => activeProfileId == 'default' ? _holdingsKey : '${_holdingsKey}_$activeProfileId';
-  String get _currentSettingsKey => activeProfileId == 'default' ? _settingsKey : '${_settingsKey}_$activeProfileId';
+  bool get isAllProfilesMode => activeProfileId == allProfilesId;
+
+  String _holdingsKeyForProfile(String profileId) =>
+      profileId == 'default' ? _holdingsKey : '${_holdingsKey}_$profileId';
+  String _settingsKeyForProfile(String profileId) =>
+      profileId == 'default' ? _settingsKey : '${_settingsKey}_$profileId';
+
+  String get _currentHoldingsKey => _holdingsKeyForProfile(activeProfileId);
+  String get _currentSettingsKey => _settingsKeyForProfile(activeProfileId);
   String get _currentPensionSettingsKey => activeProfileId == 'default' ? _pensionSettingsKey : '${_pensionSettingsKey}_$activeProfileId';
 
   String _assetHistoryKeyForProfile(String profileId) =>
       profileId == 'default' ? _assetHistoryKey : '${_assetHistoryKey}_$profileId';
 
-  /// 일별 자산 기록 로드 (날짜 오름차순)
+  /// 일별 자산 기록 로드 (날짜 오름차순, 전체 합산 모드 시 프로필별 최근 스냅샷 합산)
   List<AssetHistorySnapshot> loadAssetHistory({String? profileId}) {
-    final key = _assetHistoryKeyForProfile(profileId ?? activeProfileId);
+    final targetId = profileId ?? activeProfileId;
+    if (targetId == allProfilesId) {
+      return _loadCombinedAssetHistory();
+    }
+    final key = _assetHistoryKeyForProfile(targetId);
     final raw = _box.get(key);
     if (raw == null) return [];
     try {
@@ -494,18 +517,84 @@ class StorageService {
     }
   }
 
+  List<AssetHistorySnapshot> _loadCombinedAssetHistory() {
+    final allProfiles = profiles;
+    final Map<String, List<AssetHistorySnapshot>> perProfile = {};
+    final Set<String> allDates = {};
+
+    for (final p in allProfiles) {
+      final hist = loadAssetHistory(profileId: p.id);
+      if (hist.isNotEmpty) {
+        perProfile[p.id] = hist;
+        for (final snap in hist) {
+          allDates.add(snap.date);
+        }
+      }
+    }
+
+    if (allDates.isEmpty) return [];
+    final sortedDates = allDates.toList()..sort();
+    final List<AssetHistorySnapshot> combined = [];
+
+    for (final date in sortedDates) {
+      double sumTotal = 0.0;
+      final Map<AccountType, double> sumAccountTotals = {
+        for (final acc in AccountType.values) acc: 0.0,
+      };
+      final List<AssetHoldingSnapshot> mergedHoldings = [];
+      String latestRecordedAt = '${date}T00:00:00.000';
+
+      for (final p in allProfiles) {
+        final list = perProfile[p.id];
+        if (list == null || list.isEmpty) continue;
+        AssetHistorySnapshot? latestUpToDate;
+        for (final snap in list) {
+          if (snap.date.compareTo(date) <= 0) {
+            latestUpToDate = snap;
+          } else {
+            break;
+          }
+        }
+        if (latestUpToDate != null) {
+          sumTotal += latestUpToDate.totalValue;
+          for (final acc in AccountType.values) {
+            sumAccountTotals[acc] =
+                (sumAccountTotals[acc] ?? 0.0) + (latestUpToDate.accountTotals[acc] ?? 0.0);
+          }
+          mergedHoldings.addAll(latestUpToDate.holdings);
+          if (latestUpToDate.date == date &&
+              latestUpToDate.recordedAt.compareTo(latestRecordedAt) > 0) {
+            latestRecordedAt = latestUpToDate.recordedAt;
+          }
+        }
+      }
+
+      combined.add(AssetHistorySnapshot(
+        date: date,
+        recordedAt: latestRecordedAt,
+        totalValue: sumTotal,
+        accountTotals: Map<AccountType, double>.unmodifiable(sumAccountTotals),
+        holdings: List<AssetHoldingSnapshot>.unmodifiable(mergedHoldings),
+      ));
+    }
+
+    return combined;
+  }
+
   /// 일별 자산 기록 저장 (같은 날짜는 최신값으로 덮어쓰기, 날짜 오름차순)
   void saveAssetHistory(
     List<AssetHistorySnapshot> history, {
     String? profileId,
   }) {
+    final targetId = profileId ?? activeProfileId;
+    if (targetId == allProfilesId) return;
     final Map<String, AssetHistorySnapshot> dedup = {};
     for (final snap in history) {
       dedup[snap.date] = snap;
     }
     final sorted = dedup.values.toList()
       ..sort((a, b) => a.date.compareTo(b.date));
-    final key = _assetHistoryKeyForProfile(profileId ?? activeProfileId);
+    final key = _assetHistoryKeyForProfile(targetId);
     _box.put(key, jsonEncode(sorted.map((s) => s.toJson()).toList()));
   }
 
@@ -516,6 +605,22 @@ class StorageService {
     String? profileId,
   }) {
     final targetProfileId = profileId ?? activeProfileId;
+    if (targetProfileId == allProfilesId) {
+      final allProfiles = profiles;
+      for (final p in allProfiles) {
+        final pHoldings = holdings
+            .where((h) => (h.ownerProfileId ?? allProfiles.first.id) == p.id)
+            .toList();
+        if (pHoldings.isNotEmpty) {
+          recordDailyAssetSnapshot(
+            holdings: pHoldings,
+            date: date,
+            profileId: p.id,
+          );
+        }
+      }
+      return AssetHistorySnapshot.fromHoldings(holdings: holdings, date: date);
+    }
     final snapshot = AssetHistorySnapshot.fromHoldings(
       holdings: holdings,
       date: date,
@@ -533,7 +638,7 @@ class StorageService {
   int getTotalHoldingsCount() {
     int count = 0;
     for (var profile in profiles) {
-      final key = profile.id == 'default' ? _holdingsKey : '${_holdingsKey}_${profile.id}';
+      final key = _holdingsKeyForProfile(profile.id);
       final raw = _box.get(key);
       if (raw != null) {
         try {
@@ -545,24 +650,77 @@ class StorageService {
     return count;
   }
 
-  /// 보유 자산 저장
-  void saveHoldings(List<Holding> holdings) {
-    final jsonList = holdings.map((h) => h.toJson()).toList();
-    _box.put(_currentHoldingsKey, jsonEncode(jsonList));
-  }
-
-  /// 보유 자산 로드
-  List<Holding> loadHoldings() {
-    final raw = _box.get(_currentHoldingsKey);
+  /// 특정 프로필의 보유 자산 로드
+  List<Holding> loadHoldingsForProfile(String profileId, {String? profileName}) {
+    final resolvedName = profileName ??
+        profiles
+            .where((p) => p.id == profileId)
+            .map((p) => p.name)
+            .firstOrNull ??
+        '내 프로필';
+    final raw = _box.get(_holdingsKeyForProfile(profileId));
     if (raw == null) return [];
     try {
       final list = jsonDecode(raw as String) as List<dynamic>;
-      return list
-          .map((item) => Holding.fromJson(item as Map<String, dynamic>))
-          .toList();
+      return list.map((item) {
+        final h = Holding.fromJson(item as Map<String, dynamic>);
+        h.ownerProfileId = profileId;
+        h.ownerProfileName = resolvedName;
+        return h;
+      }).toList();
     } catch (_) {
       return [];
     }
+  }
+
+  /// 특정 프로필의 보유 자산 저장
+  void saveHoldingsForProfile(String profileId, List<Holding> holdings) {
+    if (profileId == allProfilesId) return;
+    final jsonList = holdings.map((h) => h.toJson()).toList();
+    _box.put(_holdingsKeyForProfile(profileId), jsonEncode(jsonList));
+  }
+
+  /// 프로필별 총 평가액 맵 조회 (프로필 선택 시트 및 합산 비중 표시용)
+  Map<String, double> getProfileAssetTotals() {
+    final Map<String, double> totals = {};
+    for (final p in profiles) {
+      final items = loadHoldingsForProfile(p.id, profileName: p.name);
+      totals[p.id] = items.fold(0.0, (sum, h) => sum + h.value);
+    }
+    return totals;
+  }
+
+  /// 보유 자산 저장 (전체 합산 모드에서는 각 자산의 원래 소유 프로필별로 분리 저장)
+  void saveHoldings(List<Holding> holdings) {
+    if (isAllProfilesMode) {
+      final allProfiles = profiles;
+      final fallbackId = allProfiles.first.id;
+      for (final p in allProfiles) {
+        final profileHoldings = holdings
+            .where((h) => (h.ownerProfileId ?? fallbackId) == p.id)
+            .toList();
+        saveHoldingsForProfile(p.id, profileHoldings);
+      }
+      return;
+    }
+    saveHoldingsForProfile(activeProfileId, holdings);
+  }
+
+  /// 보유 자산 로드 (전체 합산 모드에서는 모든 프로필의 자산을 통합 로드)
+  List<Holding> loadHoldings() {
+    if (isAllProfilesMode) {
+      final List<Holding> combined = [];
+      for (final p in profiles) {
+        combined.addAll(loadHoldingsForProfile(p.id, profileName: p.name));
+      }
+      return combined;
+    }
+    final allProfiles = profiles;
+    final targetProfile = allProfiles.firstWhere(
+      (p) => p.id == activeProfileId,
+      orElse: () => allProfiles.first,
+    );
+    return loadHoldingsForProfile(targetProfile.id, profileName: targetProfile.name);
   }
 
   /// 시뮬레이션 설정 저장
@@ -573,7 +731,42 @@ class StorageService {
   /// 시뮬레이션 설정 로드
   SimulationSettings loadSettings() {
     final raw = _box.get(_currentSettingsKey);
-    if (raw == null) return SimulationSettings();
+    if (raw == null) {
+      if (isAllProfilesMode) {
+        // 전체 합산 모드 최초 진입 시 저장된 개별 프로필 설정들을 합리적으로 결합
+        final allProfiles = profiles;
+        SimulationSettings? base;
+        double sumMonthly = 0.0;
+        double sumTarget = 0.0;
+        int savedCount = 0;
+        for (final p in allProfiles) {
+          final pRaw = _box.get(_settingsKeyForProfile(p.id));
+          if (pRaw != null) {
+            try {
+              final s = SimulationSettings.fromJson(
+                jsonDecode(pRaw as String) as Map<String, dynamic>,
+              );
+              base ??= s;
+              sumMonthly += s.monthlyContribution;
+              sumTarget += s.targetAmount;
+              savedCount++;
+            } catch (_) {}
+          }
+        }
+        if (base != null && savedCount > 0) {
+          return SimulationSettings(
+            annualReturn: base.annualReturn,
+            dividendYield: base.dividendYield,
+            monthlyContribution: sumMonthly.clamp(0.0, 5000000.0),
+            contributionGrowth: base.contributionGrowth,
+            years: base.years,
+            targetAmount: sumTarget.clamp(10000000.0, 5000000000.0),
+            targetYears: base.targetYears,
+          );
+        }
+      }
+      return SimulationSettings();
+    }
     try {
       final json = jsonDecode(raw as String) as Map<String, dynamic>;
       return SimulationSettings.fromJson(json);
@@ -810,7 +1003,12 @@ class StorageService {
       if (decoded.containsKey('activeProfileId') && decoded['activeProfileId'] is String) {
         final targetActiveId = (decoded['activeProfileId'] as String).trim();
         if (targetActiveId.isNotEmpty) {
-          activeProfileId = targetActiveId;
+          final currentProfiles = profiles;
+          final isValidTarget = targetActiveId == allProfilesId ||
+              currentProfiles.any((p) => p.id == targetActiveId);
+          activeProfileId = isValidTarget
+              ? targetActiveId
+              : currentProfiles.first.id;
         }
       }
 

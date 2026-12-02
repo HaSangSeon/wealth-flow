@@ -27,6 +27,8 @@ Holding applyQuantityChange(Holding holding, double delta) {
     originalPrice: holding.originalPrice,
     currency: holding.currency,
     dividends: holding.dividends,
+    ownerProfileId: holding.ownerProfileId,
+    ownerProfileName: holding.ownerProfileName,
   );
 }
 

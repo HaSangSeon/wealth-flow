@@ -6,10 +6,14 @@ class DividendTaxSafetyCard extends StatelessWidget {
     super.key,
     required this.taxableGrossAnnualTotal,
     required this.taxFreeGrossAnnualTotal,
+    this.isAllProfilesMode = false,
+    this.perProfileTaxableTotals = const {},
   });
 
   final double taxableGrossAnnualTotal;
   final double taxFreeGrossAnnualTotal;
+  final bool isAllProfilesMode;
+  final Map<String, double> perProfileTaxableTotals;
 
   static const double comprehensiveTaxLimit = 20000000.0; // 2,000만 원
 
@@ -17,10 +21,17 @@ class DividendTaxSafetyCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final double ratio = (taxableGrossAnnualTotal / comprehensiveTaxLimit).clamp(0.0, 1.0);
-    final double percent = (taxableGrossAnnualTotal / comprehensiveTaxLimit) * 100.0;
-    final double remaining = (comprehensiveTaxLimit - taxableGrossAnnualTotal).clamp(0.0, comprehensiveTaxLimit);
-    final bool isExceeded = taxableGrossAnnualTotal > comprehensiveTaxLimit;
+    // 금융소득종합과세는 부부·가족 합산이 아닌 인별(1인당 연 2,000만 원) 기준 적용
+    final double maxProfileTaxable = perProfileTaxableTotals.isEmpty
+        ? 0.0
+        : perProfileTaxableTotals.values.fold(0.0, (a, b) => a > b ? a : b);
+    final double effectiveTaxable =
+        isAllProfilesMode ? maxProfileTaxable : taxableGrossAnnualTotal;
+
+    final double ratio = (effectiveTaxable / comprehensiveTaxLimit).clamp(0.0, 1.0);
+    final double percent = (effectiveTaxable / comprehensiveTaxLimit) * 100.0;
+    final double remaining = (comprehensiveTaxLimit - effectiveTaxable).clamp(0.0, comprehensiveTaxLimit);
+    final bool isExceeded = effectiveTaxable > comprehensiveTaxLimit;
 
     // 상태별 컬러 및 라벨
     final Color statusColor;
@@ -150,7 +161,9 @@ class DividendTaxSafetyCard extends StatelessWidget {
           ),
           const SizedBox(height: 3),
           Text(
-            '연 2,000만 원 중 ${formatCurrency(taxableGrossAnnualTotal)} (${percent.toStringAsFixed(1)}%) 사용',
+            isAllProfilesMode
+                ? '인별 최대 ${formatCurrency(effectiveTaxable)} (${percent.toStringAsFixed(1)}%) · 가족 합산 과세배당 ${formatCurrency(taxableGrossAnnualTotal)}'
+                : '연 2,000만 원 중 ${formatCurrency(taxableGrossAnnualTotal)} (${percent.toStringAsFixed(1)}%) 사용',
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w500,
